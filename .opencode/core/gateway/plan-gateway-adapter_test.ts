@@ -6,6 +6,7 @@ import {
   applyAcceptanceCriteriaDone,
   filterProjectSearchItems,
   isOrganizationUnresolved,
+  joinBodyAppend,
   PlanGatewayAdapter,
   toUserProjectQuery,
   upsertVelocitySection,
@@ -15,6 +16,7 @@ import { logger } from "../shared/io/logger.ts";
 import type { UnreplacedAcJudgment } from "./plan-gateway-adapter.ts";
 import { FIELD, HARNESS_FIELDS } from "./field-registry.ts";
 import type { Plan } from "../domain/types.ts";
+import { formatGoalBody, productGoalUseCase } from "../domain/product-goal-usecase.ts";
 
 function mockRunner() {
   const calls: { cmd: string; args: string[] }[] = [];
@@ -8588,3 +8590,152 @@ Deno.test("acCount should equal the number of AC lines applyAcceptanceCriteriaDo
     assertEquals(applied.updated.length + applied.alreadyDone.length, acCount);
   }
 });
+
+// ======== joinBodyAppend（履歴表の分断防止） ========
+
+/** AC7: 表行の追記で空行を挟まないことを確認する。 */
+Deno.test("joinBodyAppend - 表行の追記は空行を挟まない", () => {
+  const currentBody =
+    "## History\n\n| 日付 | バージョン | 概要 |\n| ---- | ---------- | ---- |\n| 2026-07-03 | 1 | 開始 |";
+  const bodyAppend = "| 2026-07-03 | 2 | 理由 |\n";
+  const joined = joinBodyAppend(currentBody, bodyAppend);
+  assertEquals(
+    joined,
+    "## History\n\n| 日付 | バージョン | 概要 |\n| ---- | ---------- | ---- |\n| 2026-07-03 | 1 | 開始 |\n| 2026-07-03 | 2 | 理由 |\n",
+  );
+  assert(!/\|\n\n\|/.test(joined));
+});
+
+/** AC7: 非表行の追記は空行を挟むことを確認する。 */
+Deno.test("joinBodyAppend - 見出し・本文の追記は空行を挟む", () => {
+  const joined = joinBodyAppend("existing body", "## Keep\n\n- item");
+  assertEquals(joined, "existing body\n\n## Keep\n\n- item");
+});
+
+/** AC7: 既存本文の末尾空白を正規化することを確認する。 */
+Deno.test("joinBodyAppend - 既存本文の末尾空白は正規化する", () => {
+  const joined = joinBodyAppend("existing body\n\n  \n", "## Keep");
+  assertEquals(joined, "existing body\n\n## Keep");
+});
+
+/** AC7: 既存本文が空の場合の結合を確認する。 */
+Deno.test("joinBodyAppend - 既存本文が空なら追記内容をそのまま返す", () => {
+  assertEquals(joinBodyAppend("", "| a | b |"), "| a | b |");
+  assertEquals(joinBodyAppend("   \n", "| a | b |"), "| a | b |");
+});
+
+/** AC7: 追記が空なら本文を変更しないことを確認する。 */
+Deno.test("joinBodyAppend - 追記が空なら本文を変更しない", () => {
+  assertEquals(joinBodyAppend("existing body", ""), "existing body");
+});
+
+/** AC7: 行頭に空白がある表行も表行として扱うことを確認する。 */
+Deno.test("joinBodyAppend - 行頭の空白付き表行も表行として扱う", () => {
+  const joined = joinBodyAppend("| a | b |", "  | c | d |");
+  assertEquals(joined, "| a | b |\n| c | d |");
+});
+
+/** AC7: 改行始まりの表行は「新しい表の追加」として空行を挟むことを確認する。 */
+Deno.test("joinBodyAppend - 改行始まりの表行は新しい表として空行を挟む", () => {
+  const joined = joinBodyAppend("| a | b |", "\n\n| x | y |");
+  assert(!/\|[^\n]*\n\|/.test(joined));
+  assertStringIncludes(joined, "\n\n\n\n| x | y |");
+});
+
+/** AC7: 本文末尾が表でない場合、表行を追記しても段落に癒着させないことを確認する。 */
+Deno.test("joinBodyAppend - 本文末尾が表でなければ表行追記でも空行を挟む", () => {
+  const joined = joinBodyAppend("Goal text without table", "| 2026-01-01 | 2 | x |\n");
+  assertEquals(joined, "Goal text without table\n\n| 2026-01-01 | 2 | x |\n");
+});
+
+/** AC7(結線): adapter 経由の bodyAppend が結合結果を --body に渡すことを確認する。 */
+Deno.test("PlanGatewayAdapter - bodyAppend は joinBodyAppend の結合結果を --body に渡す（表行）", async () => {
+  const calls: { cmd: string; args: string[] }[] = [];
+  const runner = (_cmd: string, args: string[]): Promise<ExecuteResult> => {
+    calls.push({ cmd: _cmd, args });
+    const stdout = calls.length === 1
+      ? JSON.stringify({
+        body: "| 日付 | バージョン | 概要 |\n| ---- | ---- | ---- |\n| 1 | 1 | 開始 |",
+      })
+      : "";
+    return Promise.resolve({ code: 0, stdout, stderr: "" });
+  };
+  const adapter = makeAdapter(runner);
+  const plan: Plan = {
+    summary: "append table row",
+    steps: [{
+      entity: "ProductGoal",
+      operation: "update",
+      params: { itemId: "42", bodyAppend: "| 2026-11-23 | 2 | 理由 |\n" },
+    }],
+  };
+
+  const result = await adapter.execute(plan);
+  assertEquals(result.stepResults[0].success, true);
+
+  const editCall = calls.find((c) => c.args.includes("--body"));
+  assert(editCall, "gh issue edit --body が呼ばれること");
+  const body = editCall!.args[editCall!.args.indexOf("--body") + 1];
+  assertEquals(
+    body,
+    "| 日付 | バージョン | 概要 |\n| ---- | ---- | ---- |\n| 1 | 1 | 開始 |\n| 2026-11-23 | 2 | 理由 |\n",
+  );
+  assert(!/\|\n\n\|/.test(body), "表の行間に空行が入らないこと");
+});
+
+/** AC7(結線): 非表行の bodyAppend は従来どおり空行区切りで --body に渡ることを確認する。 */
+Deno.test("PlanGatewayAdapter - bodyAppend は非表行なら空行区切りで --body に渡す", async () => {
+  const calls: { cmd: string; args: string[] }[] = [];
+  const runner = (_cmd: string, args: string[]): Promise<ExecuteResult> => {
+    calls.push({ cmd: _cmd, args });
+    const stdout = calls.length === 1 ? JSON.stringify({ body: "existing body" }) : "";
+    return Promise.resolve({ code: 0, stdout, stderr: "" });
+  };
+  const adapter = makeAdapter(runner);
+  const plan: Plan = {
+    summary: "append heading",
+    steps: [{
+      entity: "Vision",
+      operation: "update",
+      params: { itemId: "42", bodyAppend: "## Keep\n\n- item" },
+    }],
+  };
+
+  const result = await adapter.execute(plan);
+  assertEquals(result.stepResults[0].success, true);
+
+  const editCall = calls.find((c) => c.args.includes("--body"));
+  assert(editCall, "gh issue edit --body が呼ばれること");
+  const body = editCall!.args[editCall!.args.indexOf("--body") + 1];
+  assertEquals(body, "existing body\n\n## Keep\n\n- item");
+});
+
+/** AC5: 実結合規則(joinBodyAppend)を通しても履歴表が連番 1,2,3 になることを確認する。 */
+Deno.test("productGoalUseCase - joinBodyAppend 経由でも履歴表が連番になる", () => {
+  const row2 = productGoalUseCase.pivot(goalIdentifier(), { description: "goal" }, {
+    description: "r",
+  }, 2)
+    .steps[1].params.bodyAppend as string;
+  const row3 = productGoalUseCase.pivot(goalIdentifier(), { description: "goal" }, {
+    description: "r",
+  }, 3)
+    .steps[1].params.bodyAppend as string;
+
+  let body = formatGoalBody(1, { description: "goal" });
+  body = joinBodyAppend(body, row2);
+  body = joinBodyAppend(body, row3);
+
+  const versions = [...body.matchAll(/^\| \d{4}-\d{2}-\d{2} \| (\d+) \|/gm)].map((m) => m[1]);
+  assertEquals(versions, ["1", "2", "3"]);
+  assert(!/\|\n\n\|/.test(body));
+});
+
+function goalIdentifier() {
+  return {
+    scope: { owner: OWNER, repository: REPO },
+    title: { value: "Product Goal" },
+    id: "goal-1",
+    code: "42",
+    describe: () => ({ summary: "describe", steps: [] as const }),
+  };
+}

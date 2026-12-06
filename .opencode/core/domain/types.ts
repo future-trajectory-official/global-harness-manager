@@ -94,6 +94,15 @@ export interface ChangeReason {
   readonly description: string;
 }
 
+/**
+ * 次バージョンが実行時に確定することを示すプレースホルダ。
+ * dry-run は GitHub API を呼び出さない（dry-run 不変条件）ため、実値を算出できない場合に用いる。
+ */
+export const NEXT_VERSION_PLACEHOLDER = "<next-version>";
+
+/** 履歴バージョンの表示値。実値（number）または dry-run プレビュー用プレースホルダ。 */
+export type VersionLabel = number | typeof NEXT_VERSION_PLACEHOLDER;
+
 /** 変更履歴の1エントリ。理由とタイムスタンプを持つ。 */
 export interface ChangeEntry {
   readonly reason: ChangeReason;

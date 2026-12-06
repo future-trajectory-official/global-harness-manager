@@ -38,6 +38,18 @@ export function assertReferenceDefined(
 }
 
 /**
+ * pivot の次バージョンが 2 以上の整数であることを検証する。
+ * 初版が 1 のため、pivot で採番するバージョンは 2 以上でなければならない。
+ * @param nextVersion - 検証対象の次バージョン
+ * @param label - エラーメッセージ用の項目名
+ */
+export function assertNextVersion(nextVersion: number, label: string): void {
+  if (!Number.isInteger(nextVersion) || nextVersion < 2) {
+    throw new Error(`INVALID_INPUT: ${label} must be an integer greater than or equal to 2`);
+  }
+}
+
+/**
  * effort集計値（EffortSummary）が全て 0以上の有限数であることを検証する。
  * 部分指定・空オブジェクトによる harness-effort-summary への空記録を防ぐ。
  */

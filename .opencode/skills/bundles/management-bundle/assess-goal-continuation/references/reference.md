@@ -66,10 +66,20 @@ echo '{"title":"Product Goal","pivot":{"description":"New goal","reason":"Change
 
 1. 入力JSONを標準入力から読み取り、バリデーションを実行
 2. `--dry-run`時: search + view のPlanをJSON出力
-3. 本実行時: search → view でProductGoalを取得し、内容とcode（Issue番号）を出力
+3. 本実行時: search → view でProductGoalを取得し、内容・`code`（Issue番号）・`nextVersion` を出力
+   - `nextVersion` は既存コメントの `# Version: N`
+     最大値+1（コメント無しは2）。**実行時に再確定される提示値**
 
 ### 更新フェーズ（pivot入力時）
 
 1. 入力JSONを標準入力から読み取り、バリデーションを実行
-2. `--dry-run`時: pivot Plan（update + comment）をJSON出力
-3. 本実行時: view でnode-idを解決 → pivotを実行 → 結果を出力
+2. `--dry-run`時: pivot Plan（Scope解決 + update + comment の3 Step）をJSON出力
+   - 次バージョンは**実行時確定**のため `"nextVersion": "<next-version>"` とプレースホルダで表示する
+   - dry-run は gh/git
+     を呼ばない（不変条件）。入力検証（タイトル・説明・理由）は本実行と同じものを通す
+3. 本実行時: view でnode-id・本文・既存コメントを取得 →
+   次バージョン（履歴表とコメントの最大値+1）を算出 → pivotを実行
+   - 2つの情報源の大きい方を使うのは、update成功/comment失敗などの部分失敗時に同一バージョンの重複・欠番を防ぐため
+   - 出力は `{"nextVersion": <実際に採番した値>, "result": <ExecutionResult>}`
+   - view 失敗や既存コメント取得失敗時は、同一バージョン重複を防ぐため
+     **エラー終了**する（無言で2にフォールバックしない）
