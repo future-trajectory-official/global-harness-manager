@@ -1,5 +1,4 @@
 import { assertEquals, assertInstanceOf, assertStringIncludes } from "@std/assert";
-import { assertExists } from "@std/assert";
 import { join } from "@std/path";
 import { PROJECT_ROOT } from "../types/constants.ts";
 
@@ -257,8 +256,16 @@ Deno.test("checkReadStatus - should return empty array when no files are referen
  */
 Deno.test("resolveSkillDir - should return null for non-existent skill name", async () => {
   const { resolveSkillDir } = await import("./phase-gate.ts");
-  const result = await resolveSkillDir("non-existent-skill-name-xyz");
-  assertEquals(result, null);
+  const homeDir = Deno.makeTempDirSync({ prefix: "phase-gate-home-" });
+  try {
+    const result = await resolveSkillDir("non-existent-skill-name-xyz", {
+      projectRoot: PROJECT_ROOT,
+      homeDir,
+    });
+    assertEquals(result, null);
+  } finally {
+    Deno.removeSync(homeDir, { recursive: true });
+  }
 });
 
 /**
@@ -266,9 +273,19 @@ Deno.test("resolveSkillDir - should return null for non-existent skill name", as
  */
 Deno.test("resolveSkillDir - should return skill directory for existing skill", async () => {
   const { resolveSkillDir } = await import("./phase-gate.ts");
-  const result = await resolveSkillDir("session-planning");
-  assertExists(result);
-  assertStringIncludes(result, "session-planning");
+  const homeDir = Deno.makeTempDirSync({ prefix: "phase-gate-home-" });
+  try {
+    const result = await resolveSkillDir("session-planning", {
+      projectRoot: PROJECT_ROOT,
+      homeDir,
+    });
+    assertEquals(
+      result,
+      join(PROJECT_ROOT, ".opencode", "skills", "bundles", "management-bundle", "session-planning"),
+    );
+  } finally {
+    Deno.removeSync(homeDir, { recursive: true });
+  }
 });
 
 // --- AC-5: CLI統合 ---
@@ -296,4 +313,194 @@ Deno.test("parseCliArgs - should throw error when --step is missing", async () =
     assertInstanceOf(e, Error);
     assertStringIncludes((e as Error).message, "--step");
   }
+});
+
+// --- AC-2（WP #905）: スキル探索の複合化 ---
+
+/**
+ * テスト用に指定ルート配下へ SKILL.md を持つスキルディレクトリを作成する。
+ * @param root ルートディレクトリ
+ * @param relativePath ルートからの相対パス
+ * @returns 作成したスキルディレクトリの絶対パス
+ */
+function createSkillDir(root: string, relativePath: string): string {
+  const dir = join(root, relativePath);
+  Deno.mkdirSync(dir, { recursive: true });
+  Deno.writeTextFileSync(join(dir, "SKILL.md"), "# test skill\n");
+  return dir;
+}
+
+/**
+ * 一時的な projectRoot / homeDir を用意し、必ず後始末する。
+ * @param fn テスト本体
+ */
+async function withTempRoots(
+  fn: (roots: { projectRoot: string; homeDir: string }) => Promise<void>,
+): Promise<void> {
+  const projectRoot = Deno.makeTempDirSync({ prefix: "phase-gate-project-" });
+  const homeDir = Deno.makeTempDirSync({ prefix: "phase-gate-home-" });
+  try {
+    await fn({ projectRoot, homeDir });
+  } finally {
+    await Promise.allSettled([
+      Deno.remove(projectRoot, { recursive: true }),
+      Deno.remove(homeDir, { recursive: true }),
+    ]);
+  }
+}
+
+/**
+ * ユースケース: リポジトリ内の bundle 配下スキルを解決できること
+ * 検証意図: <repo>/.opencode/skills/bundles/<bundle>/<name> を探索できることを確認する。
+ */
+Deno.test("resolveSkillDir - resolves skill from local bundle layout", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const expected = createSkillDir(
+      projectRoot,
+      join(".opencode", "skills", "bundles", "management-bundle", "local-bundle-skill"),
+    );
+    const result = await resolveSkillDir("local-bundle-skill", { projectRoot, homeDir });
+    assertEquals(result, expected);
+  });
+});
+
+/**
+ * ユースケース: リポジトリ直置きスキルを解決できること
+ * 検証意図: <repo>/.opencode/skills/<name> を探索できることを確認する（comfyui 型レイアウト）。
+ */
+Deno.test("resolveSkillDir - resolves skill from local direct layout", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const expected = createSkillDir(projectRoot, join(".opencode", "skills", "local-direct-skill"));
+    const result = await resolveSkillDir("local-direct-skill", { projectRoot, homeDir });
+    assertEquals(result, expected);
+  });
+});
+
+/**
+ * ユースケース: グローバル層のスキルを解決できること
+ * 検証意図: ~/.harness/skills/bundles/<bundle>/<name> を探索できることを確認する。
+ */
+Deno.test("resolveSkillDir - resolves skill from global harness layout", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const expected = createSkillDir(
+      homeDir,
+      join(".harness", "skills", "bundles", "management-bundle", "global-layout-skill"),
+    );
+    const result = await resolveSkillDir("global-layout-skill", { projectRoot, homeDir });
+    assertEquals(result, expected);
+  });
+});
+
+/**
+ * ユースケース: グローバル層の実体が `global-` 接頭辞付きである場合
+ * 検証意図: 素の名前で呼んでも `global-<name>` を解決できることを確認する（両建て探索）。
+ */
+Deno.test("resolveSkillDir - resolves global skill when caller uses an unprefixed name", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const expected = createSkillDir(
+      homeDir,
+      join(".harness", "skills", "bundles", "management-bundle", "global-prefixed-skill"),
+    );
+    const result = await resolveSkillDir("prefixed-skill", { projectRoot, homeDir });
+    assertEquals(result, expected);
+  });
+});
+
+/**
+ * ユースケース: グローバル名（global-<name>）で呼ばれ、ローカルに素の名前がある場合
+ * 検証意図: ローカルの素の名前へフォールバックして解決できることを確認する。
+ */
+Deno.test("resolveSkillDir - resolves local skill when caller uses a global-prefixed name", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const expected = createSkillDir(projectRoot, join(".opencode", "skills", "skill-x"));
+    const result = await resolveSkillDir("global-skill-x", { projectRoot, homeDir });
+    assertEquals(result, expected);
+  });
+});
+
+/**
+ * ユースケース: 同名スキルがローカルとグローバルの両方に存在する場合
+ * 検証意図: ローカル優先（first-wins）で解決されることを確認する。
+ */
+Deno.test("resolveSkillDir - prefers local skill over global one with the same name", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const local = createSkillDir(
+      projectRoot,
+      join(".opencode", "skills", "bundles", "management-bundle", "duplicate-skill"),
+    );
+    createSkillDir(
+      homeDir,
+      join(".harness", "skills", "bundles", "management-bundle", "duplicate-skill"),
+    );
+    const result = await resolveSkillDir("duplicate-skill", { projectRoot, homeDir });
+    assertEquals(result, local);
+  });
+});
+
+/**
+ * ユースケース: ローカル bundle とローカル直置きの双方に同名スキルがある場合
+ * 検証意図: bundle が直置きより優先されることを確認する（探索順序の固定）。
+ */
+Deno.test("resolveSkillDir - prefers local bundle over local direct layout", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const bundleSkill = createSkillDir(
+      projectRoot,
+      join(".opencode", "skills", "bundles", "git-bundle", "order-skill"),
+    );
+    createSkillDir(projectRoot, join(".opencode", "skills", "order-skill"));
+    const result = await resolveSkillDir("order-skill", { projectRoot, homeDir });
+    assertEquals(result, bundleSkill);
+  });
+});
+
+/**
+ * ユースケース: ローカル直置きとグローバル bundle の双方に同名スキルがある場合
+ * 検証意図: ローカル直置きがグローバルより優先されることを確認する（探索順序の固定）。
+ */
+Deno.test("resolveSkillDir - prefers local direct layout over global bundle", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const local = createSkillDir(projectRoot, join(".opencode", "skills", "order-global-skill"));
+    createSkillDir(
+      homeDir,
+      join(".harness", "skills", "bundles", "management-bundle", "order-global-skill"),
+    );
+    const result = await resolveSkillDir("order-global-skill", { projectRoot, homeDir });
+    assertEquals(result, local);
+  });
+});
+
+/**
+ * ユースケース: どこにもスキルが存在しない場合
+ * 検証意図: 例外を投げず null を返すことを確認する。
+ */
+Deno.test("resolveSkillDir - returns null when skill is absent in local and global", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    const result = await resolveSkillDir("absent-skill-xyz", { projectRoot, homeDir });
+    assertEquals(result, null);
+  });
+});
+
+/**
+ * ユースケース: ホームディレクトリが解決できない場合
+ * 検証意図: グローバル候補をスキップし、例外を投げず null を返すことを確認する。
+ */
+Deno.test("resolveSkillDir - skips global candidates when homeDir is empty", async () => {
+  const { resolveSkillDir } = await import("./phase-gate.ts");
+  await withTempRoots(async ({ projectRoot, homeDir }) => {
+    createSkillDir(
+      homeDir,
+      join(".harness", "skills", "bundles", "management-bundle", "home-only-skill"),
+    );
+    const result = await resolveSkillDir("home-only-skill", { projectRoot, homeDir: "" });
+    assertEquals(result, null);
+  });
 });

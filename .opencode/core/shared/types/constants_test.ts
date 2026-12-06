@@ -1,11 +1,14 @@
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import {
+  findProjectRoot,
   getSkillAssetPath,
   getSkillDirPath,
   getSkillScriptPath,
   PATHS,
   PROJECT_ROOT,
 } from "./constants.ts";
+import * as windowsPath from "@std/path/windows";
+import { join } from "@std/path";
 
 /**
  * constants - PROJECT_ROOT がチェックアウト先ディレクトリ名に依存せず解決されることを検証する。
@@ -19,20 +22,30 @@ Deno.test("constants - PROJECT_ROOT should be defined", () => {
 });
 
 /**
- * constants - PROJECT_ROOT の直下に .opencode が存在する（構造的不変条件）。
- * 存在しない場合は解決先の誤りを明示メッセージで報告する。
+ * constants - PROJECT_ROOT がハーネス資源の実体を持つ（構造的不変条件）。
+ * 原本レイアウトでは `.opencode`、配布レイアウトでは `core/shared/types/constants.ts` を持つ。
  */
-Deno.test("constants - PROJECT_ROOT contains the .opencode directory", async () => {
-  const opencodeDir = `${PROJECT_ROOT.replace(/[/\\]+$/, "")}/.opencode`;
-  let isDirectory = false;
-  try {
-    isDirectory = (await Deno.stat(opencodeDir)).isDirectory;
-  } catch {
-    isDirectory = false;
+Deno.test("constants - PROJECT_ROOT contains the harness resources", async () => {
+  const root = PROJECT_ROOT.replace(/[/\\]+$/, "");
+  const candidates = [
+    `${root}/.opencode`,
+    `${root}/core/shared/types/constants.ts`,
+  ];
+  let found = false;
+  for (const candidate of candidates) {
+    try {
+      const stat = await Deno.stat(candidate);
+      if (stat.isDirectory || stat.isFile) {
+        found = true;
+        break;
+      }
+    } catch {
+      // 次の候補へ
+    }
   }
   assert(
-    isDirectory,
-    `PROJECT_ROOT (${PROJECT_ROOT}) must resolve to a directory containing .opencode`,
+    found,
+    `PROJECT_ROOT (${PROJECT_ROOT}) must contain .opencode or core/shared/types/constants.ts`,
   );
 });
 
@@ -96,20 +109,17 @@ Deno.test("constants - getSkillAssetPath should return correct path (with and wi
   );
 });
 
-// findProjectRoot のテストケース (POから求められた多角的な検証ケース)
-import { findProjectRoot } from "./constants.ts";
+// findProjectRoot のテストケース (WP #905: 厳格 CWD 非依存)
 
 /**
- * constants - findProjectRoot: 環境変数 HARNESS_WORKSPACE_ROOT が最優先されることを検証する。
- * 環境変数が設定されている場合、カレントディレクトリや importMetaUrl よりも優先して
- * その値をルートパスとして採用することを確認する。
+ * ユースケース: 環境変数 HARNESS_WORKSPACE_ROOT が指定されている場合
+ * 検証意図: 他の解決（モジュール位置走査）より優先され、statSync が呼ばれないことを確認する。
  */
-Deno.test("constants - findProjectRoot: 1. 環境変数 HARNESS_WORKSPACE_ROOT が設定されている場合は最優先する", () => {
+Deno.test("constants - findProjectRoot: 1. 環境変数 HARNESS_WORKSPACE_ROOT を最優先する", () => {
   const root = findProjectRoot({
     envGetter: (
       key: string,
     ) => (key === "HARNESS_WORKSPACE_ROOT" ? "/global/harness/workspace" : undefined),
-    cwdGetter: () => "/other/dir",
     statSync: () => {
       throw new Error("should not stat");
     },
@@ -119,39 +129,118 @@ Deno.test("constants - findProjectRoot: 1. 環境変数 HARNESS_WORKSPACE_ROOT �
 });
 
 /**
- * constants - findProjectRoot: カレントディレクトリ直下の .opencode を検出することを検証する。
- * 環境変数が未設定で、cwd 直下に .opencode ディレクトリが存在する場合、
- * その cwd をプロジェクトルートとして採用することを確認する。
+ * ユースケース: 原本リポジトリのレイアウト（<repo>/.opencode/core/...）で実行する場合
+ * 検証意図: モジュール位置アンカーからインストールルート <repo>/.opencode を検出し、
+ * PROJECT_ROOT を <repo> として解決することを確認する。
  */
-Deno.test("constants - findProjectRoot: 2. カレントディレクトリ直下に .opencode がある場合はそれを優先する", () => {
+Deno.test("constants - findProjectRoot: 2. 原本レイアウトではモジュール位置から <repo> を解決する", () => {
   const root = findProjectRoot({
     envGetter: () => undefined,
-    cwdGetter: () => "/my/current/project",
     statSync: (path: string) => {
-      if (path === "/my/current/project/.opencode") {
-        return { isDirectory: true };
+      if (path === "/my/repo/.opencode/core/shared/types/constants.ts") {
+        return { isFile: true };
       }
-      throw new Error("not found");
+      throw new Deno.errors.NotFound("not found");
     },
-    importMetaUrl: "file:///some/other/path/.opencode/core/shared/types/constants.ts",
+    importMetaUrl: "file:///my/repo/.opencode/core/shared/types/constants.ts",
   });
-  assertEquals(root, "/my/current/project");
+  assertEquals(root, "/my/repo");
 });
 
 /**
- * constants - findProjectRoot: 環境変数も cwd の .opencode も存在しない場合、
- * importMetaUrl からフォールバック解決されることを検証する。
- * .opencode/core/shared/types/constants.ts のパスから4階層上のディレクトリをルートとみなすことを確認する。
+ * ユースケース: 配布先レイアウト（~/.harness/core/...）で実行する場合
+ * 検証意図: モジュール位置アンカーからインストールルート ~/.harness を検出し、
+ * PROJECT_ROOT を ~/.harness として解決することを確認する（従来は ~ に誤解決していた）。
  */
-Deno.test("constants - findProjectRoot: 3. カレントディレクトリ直下に .opencode がない、環境変数もない場合は importMetaUrl からフォールバックする", () => {
+Deno.test("constants - findProjectRoot: 3. 配布レイアウトでは ~/.harness を解決する", () => {
   const root = findProjectRoot({
     envGetter: () => undefined,
-    cwdGetter: () => "/other/dir",
+    statSync: (path: string) => {
+      if (path === "/home/user/.harness/core/shared/types/constants.ts") {
+        return { isFile: true };
+      }
+      throw new Deno.errors.NotFound("not found");
+    },
+    importMetaUrl: "file:///home/user/.harness/core/shared/types/constants.ts",
+  });
+  assertEquals(root, "/home/user/.harness");
+});
+
+/**
+ * ユースケース: アンカーとなる constants.ts を検出できない場合
+ * 検証意図: importMetaUrl から4階層上へ決定的にフォールバックすることを確認する。
+ */
+Deno.test("constants - findProjectRoot: 4. アンカー不在時は importMetaUrl から4階層上へフォールバックする", () => {
+  const root = findProjectRoot({
+    envGetter: () => undefined,
     statSync: () => {
       throw new Deno.errors.NotFound("not found");
     },
     importMetaUrl: "file:///absolute/path/to/harness/.opencode/core/shared/types/constants.ts",
   });
-  // constants.ts は .opencode/core/shared/types/ 配下にあるため、4階層上は /absolute/path/to/harness となる
   assertEquals(root, "/absolute/path/to/harness");
+});
+
+/**
+ * ユースケース: CWD 非依存の回帰防止
+ * 検証意図: constants.ts が Deno.cwd() / cwdGetter を参照しないことを静的に確認する。
+ */
+Deno.test("constants - findProjectRoot: 5. CWD を参照しない（回帰ガード）", () => {
+  const source = Deno.readTextFileSync(new URL("./constants.ts", import.meta.url));
+  assert(!source.includes("Deno.cwd("), "constants.ts must not reference Deno.cwd(");
+  assert(!source.includes("cwdGetter"), "constants.ts must not reference cwdGetter");
+});
+
+/**
+ * ユースケース: Windows 環境で実行する場合
+ * 検証意図: Windows 用パス操作を注入すると `C:\\` 形式のアンカーでもインストールルートを解決できることを確認する。
+ */
+Deno.test("constants - findProjectRoot: 6. Windows パスでもアンカー解決できる", () => {
+  const root = findProjectRoot({
+    envGetter: () => undefined,
+    statSync: (path: string) => {
+      if (path === "C:\\repo\\.opencode\\core\\shared\\types\\constants.ts") {
+        return { isFile: true };
+      }
+      throw new Deno.errors.NotFound("not found");
+    },
+    importMetaUrl: "file:///C:/repo/.opencode/core/shared/types/constants.ts",
+    pathOps: windowsPath,
+  });
+  assertEquals(root, "C:\\repo");
+});
+
+/**
+ * ユースケース: 実行場所（CWD）を変えて同じモジュールを読み込む場合
+ * 検証意図: 子プロセスの CWD を変えても PROJECT_ROOT が同一値になることを挙動として確認する。
+ */
+Deno.test("constants - findProjectRoot: 7. CWD を変えても同じ PROJECT_ROOT を返す", () => {
+  const tempCwd = Deno.makeTempDirSync({ prefix: "phase-gate-cwd-" });
+  const constantsUrl = new URL("./constants.ts", import.meta.url).href;
+  const configPath = join(PROJECT_ROOT, "deno.json");
+  const runFrom = (cwd: string): { code: number; stdout: string } => {
+    const command = new Deno.Command(Deno.execPath(), {
+      args: [
+        "eval",
+        "--config",
+        configPath,
+        `import { PROJECT_ROOT } from "${constantsUrl}"; console.log(PROJECT_ROOT);`,
+      ],
+      cwd,
+      stdout: "piped",
+      stderr: "piped",
+    });
+    const output = command.outputSync();
+    return { code: output.code, stdout: new TextDecoder().decode(output.stdout).trim() };
+  };
+  try {
+    const fromRepo = runFrom(PROJECT_ROOT);
+    const fromTemp = runFrom(tempCwd);
+    assertEquals(fromRepo.code, 0);
+    assertEquals(fromTemp.code, 0);
+    assertEquals(fromTemp.stdout, fromRepo.stdout);
+    assertEquals(fromRepo.stdout, PROJECT_ROOT);
+  } finally {
+    Deno.removeSync(tempCwd, { recursive: true });
+  }
 });
