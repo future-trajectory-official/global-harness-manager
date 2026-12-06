@@ -64,7 +64,7 @@ Deno.test("productGoalUseCase - set should throw for empty description", () => {
 });
 
 Deno.test("productGoalUseCase - pivot should return Plan with update + comment", () => {
-  const plan = productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason());
+  const plan = productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(), 2);
   assertEquals(plan.summary, "Pivot product goal: Product Goal");
   assertEquals(plan.steps.length, 3);
   assertEquals(plan.steps[0].entity, "Scope");
@@ -73,9 +73,64 @@ Deno.test("productGoalUseCase - pivot should return Plan with update + comment",
   assertEquals(plan.steps[2].operation, "comment");
 });
 
+/** AC1: pivot が指定バージョンを履歴行とコメントに反映することを確認する。 */
+Deno.test("productGoalUseCase - pivot should honor the given nextVersion as sequential versions", () => {
+  const plan2 = productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(), 2);
+  const plan3 = productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(), 3);
+
+  assertStringIncludes(plan2.steps[1].params.bodyAppend as string, "| 2 |");
+  assertStringIncludes(plan3.steps[1].params.bodyAppend as string, "| 3 |");
+  assertStringIncludes(plan2.steps[2].params.body as string, "# Version: 2");
+  assertStringIncludes(plan3.steps[2].params.body as string, "# Version: 3");
+});
+
+/** AC2: 履歴行とVersionコメントのバージョンが一致することを確認する。 */
+Deno.test("productGoalUseCase - pivot history line version must equal the comment version", () => {
+  for (const version of [2, 3, 12]) {
+    const plan = productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(), version);
+    const historyLine = plan.steps[1].params.bodyAppend as string;
+    const commentBody = plan.steps[2].params.body as string;
+
+    const rowVersion = historyLine.match(/^\| \d{4}-\d{2}-\d{2} \| (\d+) \|/)?.[1];
+    const commentVersion = commentBody.match(/^# Version: (\d+)/)?.[1];
+
+    assertEquals(rowVersion, String(version));
+    assertEquals(commentVersion, String(version));
+    assertEquals(rowVersion, commentVersion);
+  }
+});
+
+/** AC5: 履歴表が 1,2,3 の連番になる回帰テスト。 */
+Deno.test("productGoalUseCase - pivot 2,3 が履歴表の連番 1,2,3 を再現する（回帰）", () => {
+  const initialBody = formatGoalBody(1, makeStatement());
+  const pivot2 = productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(), 2);
+  const pivot3 = productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(), 3);
+
+  const appendedRows = [
+    pivot2.steps[1].params.bodyAppend as string,
+    pivot3.steps[1].params.bodyAppend as string,
+  ].map((row) => row.trimEnd());
+
+  const table = [initialBody, ...appendedRows].join("\n");
+  const versions = [...table.matchAll(/^\| \d{4}-\d{2}-\d{2} \| (\d+) \|/gm)].map((m) => m[1]);
+
+  assertEquals(versions, ["1", "2", "3"]);
+});
+
+/** AC4: pivot が 1 以下・非整数の nextVersion を拒否することを確認する（配線の検証）。 */
+Deno.test("productGoalUseCase - pivot should reject invalid nextVersion", () => {
+  for (const invalid of [1, 0, -1, 2.5]) {
+    assertThrows(
+      () => productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(), invalid),
+      Error,
+      "INVALID_INPUT: ProductGoal nextVersion",
+    );
+  }
+});
+
 Deno.test("productGoalUseCase - pivot should throw for empty reason", () => {
   assertThrows(
-    () => productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason("")),
+    () => productGoalUseCase.pivot(makeIdentifier(), makeStatement(), makeReason(""), 2),
     Error,
     "INVALID_INPUT",
   );
@@ -84,7 +139,7 @@ Deno.test("productGoalUseCase - pivot should throw for empty reason", () => {
 Deno.test("productGoalUseCase - pivot should throw for undefined id", () => {
   assertThrows(
     () =>
-      productGoalUseCase.pivot(makeIdentifier({ id: undefined }), makeStatement(), makeReason()),
+      productGoalUseCase.pivot(makeIdentifier({ id: undefined }), makeStatement(), makeReason(), 2),
     Error,
     "INVALID_INPUT",
   );

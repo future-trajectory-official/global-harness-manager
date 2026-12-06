@@ -5,9 +5,11 @@ import type {
   Plan,
   Step,
   StepResult,
+  VersionLabel,
   VisionIdentifier,
   VisionStatement,
 } from "./types.ts";
+import { NEXT_VERSION_PLACEHOLDER } from "./types.ts";
 import type { PlanGateway } from "./plan-gateway.ts";
 import { executePlan as _executePlan } from "./plan-executor.ts";
 
@@ -20,7 +22,12 @@ export function initVisionUseCase(gateway: PlanGateway): void {
 function scopeStep(identifier: VisionIdentifier): Step {
   return { entity: "Scope", operation: "resolve", params: { ...identifier.scope } };
 }
-import { assertIdDefined, assertStringNonEmpty, assertTitleNonEmpty } from "./validation.ts";
+import {
+  assertIdDefined,
+  assertNextVersion,
+  assertStringNonEmpty,
+  assertTitleNonEmpty,
+} from "./validation.ts";
 
 function formatDate(): string {
   return new Date().toISOString().slice(0, 10);
@@ -37,16 +44,16 @@ export function formatVisionBody(): string {
   return lines.join("\n");
 }
 
-/** Body: pivot時の変更履歴追記（既存履歴の末尾に追記される前提の行） */
-export function formatVisionHistoryLine(version: number, reason: string): string {
+/** Body: pivot時の変更履歴追記（既存履歴の末尾に追記される前提の行）。version は dry-run プレビュー時のみ文字列を許容する。 */
+export function formatVisionHistoryLine(version: VersionLabel, reason: string): string {
   return `| ${formatDate()} | ${version} | ${reason} |\n`;
 }
 
-/** Comment: バージョン管理された本文（L2準拠） */
+/** Comment: バージョン管理された本文（L2準拠）。version は dry-run プレビュー時のみ文字列を許容する。 */
 export function formatVisionComment(
   statement: VisionStatement,
   outcomes: Outcomes,
-  version: number,
+  version: VersionLabel,
 ): string {
   const lines: string[] = [];
   lines.push(`# Version: ${version}`);
@@ -107,8 +114,75 @@ export interface VisionUseCase {
     statement: VisionStatement,
     outcomes: Outcomes,
     reason: ChangeReason,
+    nextVersion: number,
+  ): Plan;
+  /** dry-run 用: バージョンを確定せず（プレースホルダ）、非バージョンの入力検証のみ行って Plan を返す。 */
+  previewPivot(
+    identifier: VisionIdentifier,
+    statement: VisionStatement,
+    outcomes: Outcomes,
+    reason: ChangeReason,
   ): Plan;
   find(identifier: VisionIdentifier): Plan;
+}
+
+/**
+ * pivot / previewPivot 共通の入力検証。バージョン以外の必須項目を検証する。
+ * @param identifier - Vision の識別子
+ * @param statement - 新しいビジョンステートメント
+ * @param reason - 変更理由
+ */
+function assertPivotInputs(
+  identifier: VisionIdentifier,
+  statement: VisionStatement,
+  reason: ChangeReason,
+): void {
+  assertTitleNonEmpty(identifier.title, "Vision title");
+  assertStringNonEmpty(statement.targetAudience, "targetAudience");
+  assertStringNonEmpty(statement.value, "value");
+  assertStringNonEmpty(statement.differentiator, "differentiator");
+  assertStringNonEmpty(reason.description, "ChangeReason description");
+  assertIdDefined(identifier.id, "pivot a vision");
+}
+
+/**
+ * pivot の Plan を構築する。pivot（実値）と previewPivot（プレースホルダ）の単一の構築経路。
+ * @param identifier - Vision の識別子
+ * @param statement - 新しいビジョンステートメント
+ * @param outcomes - アウトカム
+ * @param reason - 変更理由
+ * @param version - 履歴行とVersionコメントに用いるバージョン表示値
+ * @returns pivot の Plan
+ */
+function buildVisionPivotPlan(
+  identifier: VisionIdentifier,
+  statement: VisionStatement,
+  outcomes: Outcomes,
+  reason: ChangeReason,
+  version: VersionLabel,
+): Plan {
+  return {
+    summary: `Pivot vision: ${identifier.title.value}`,
+    steps: [
+      scopeStep(identifier),
+      {
+        entity: "Vision",
+        operation: "update",
+        params: {
+          itemId: identifier.code,
+          title: identifier.title.value,
+          bodyAppend: formatVisionHistoryLine(version, reason.description),
+        },
+      },
+      {
+        entity: "Vision",
+        operation: "comment",
+        params: {
+          body: formatVisionComment(statement, outcomes, version),
+        },
+      },
+    ],
+  };
 }
 
 export const visionUseCase: VisionUseCase & {
@@ -151,35 +225,15 @@ export const visionUseCase: VisionUseCase & {
     };
   },
 
-  pivot(identifier, statement, outcomes, reason): Plan {
-    assertTitleNonEmpty(identifier.title, "Vision title");
-    assertStringNonEmpty(statement.targetAudience, "targetAudience");
-    assertStringNonEmpty(statement.value, "value");
-    assertStringNonEmpty(statement.differentiator, "differentiator");
-    assertStringNonEmpty(reason.description, "ChangeReason description");
-    assertIdDefined(identifier.id, "pivot a vision");
-    return {
-      summary: `Pivot vision: ${identifier.title.value}`,
-      steps: [
-        scopeStep(identifier),
-        {
-          entity: "Vision",
-          operation: "update",
-          params: {
-            itemId: identifier.code,
-            title: identifier.title.value,
-            bodyAppend: formatVisionHistoryLine(2, reason.description),
-          },
-        },
-        {
-          entity: "Vision",
-          operation: "comment",
-          params: {
-            body: formatVisionComment(statement, outcomes, 2),
-          },
-        },
-      ],
-    };
+  pivot(identifier, statement, outcomes, reason, nextVersion): Plan {
+    assertPivotInputs(identifier, statement, reason);
+    assertNextVersion(nextVersion, "Vision nextVersion");
+    return buildVisionPivotPlan(identifier, statement, outcomes, reason, nextVersion);
+  },
+
+  previewPivot(identifier, statement, outcomes, reason): Plan {
+    assertPivotInputs(identifier, statement, reason);
+    return buildVisionPivotPlan(identifier, statement, outcomes, reason, NEXT_VERSION_PLACEHOLDER);
   },
 
   find(identifier): Plan {

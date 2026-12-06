@@ -93,7 +93,13 @@ Deno.test("visionUseCase - establish should throw for missing statement fields",
 });
 
 Deno.test("visionUseCase - pivot should return Plan with update + comment", () => {
-  const plan = visionUseCase.pivot(makeIdentifier(), makeStatement(), makeOutcomes(), makeReason());
+  const plan = visionUseCase.pivot(
+    makeIdentifier(),
+    makeStatement(),
+    makeOutcomes(),
+    makeReason(),
+    2,
+  );
   assertEquals(plan.summary, "Pivot vision: Test Vision");
   assertEquals(plan.steps.length, 3);
   assertEquals(plan.steps[0].entity, "Scope");
@@ -105,15 +111,48 @@ Deno.test("visionUseCase - pivot should return Plan with update + comment", () =
   assertEquals(plan.steps[2].operation, "comment");
 });
 
-Deno.test("visionUseCase - pivot comment should have version 2", () => {
-  const plan = visionUseCase.pivot(makeIdentifier(), makeStatement(), makeOutcomes(), makeReason());
-  const comment = plan.steps[2].params.body as string;
-  assertStringIncludes(comment, "# Version: 2");
+/** AC6: Vision の pivot が指定バージョンを履歴行とコメントに反映することを確認する。 */
+Deno.test("visionUseCase - pivot should honor the given nextVersion as sequential versions", () => {
+  for (const version of [2, 3, 12]) {
+    const plan = visionUseCase.pivot(
+      makeIdentifier(),
+      makeStatement(),
+      makeOutcomes(),
+      makeReason(),
+      version,
+    );
+    const historyLine = plan.steps[1].params.bodyAppend as string;
+    const comment = plan.steps[2].params.body as string;
+
+    const rowVersion = historyLine.match(/^\| \d{4}-\d{2}-\d{2} \| (\d+) \|/)?.[1];
+    const commentVersion = comment.match(/^# Version: (\d+)/)?.[1];
+
+    assertEquals(rowVersion, String(version));
+    assertEquals(commentVersion, String(version));
+  }
+});
+
+/** AC6: Vision の pivot も 1 以下の nextVersion を拒否することを確認する（配線の検証）。 */
+Deno.test("visionUseCase - pivot should reject invalid nextVersion", () => {
+  for (const invalid of [1, 0, -1, 2.5]) {
+    assertThrows(
+      () =>
+        visionUseCase.pivot(
+          makeIdentifier(),
+          makeStatement(),
+          makeOutcomes(),
+          makeReason(),
+          invalid,
+        ),
+      Error,
+      "INVALID_INPUT: Vision nextVersion",
+    );
+  }
 });
 
 Deno.test("visionUseCase - pivot should throw for empty reason", () => {
   assertThrows(
-    () => visionUseCase.pivot(makeIdentifier(), makeStatement(), makeOutcomes(), makeReason("")),
+    () => visionUseCase.pivot(makeIdentifier(), makeStatement(), makeOutcomes(), makeReason(""), 2),
     Error,
     "INVALID_INPUT",
   );
@@ -127,6 +166,7 @@ Deno.test("visionUseCase - pivot should throw for undefined id", () => {
         makeStatement(),
         makeOutcomes(),
         makeReason(),
+        2,
       ),
     Error,
     "INVALID_INPUT",

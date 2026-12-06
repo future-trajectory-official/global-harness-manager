@@ -1,9 +1,11 @@
 import type { ExecutionResult, Plan, Step, StepResult } from "./types.ts";
-import type { ChangeReason, GoalStatement, ProductGoalIdentifier } from "./types.ts";
+import type { ChangeReason, GoalStatement, ProductGoalIdentifier, VersionLabel } from "./types.ts";
+import { NEXT_VERSION_PLACEHOLDER } from "./types.ts";
 import type { PlanGateway } from "./plan-gateway.ts";
 import { executePlan as _executePlan } from "./plan-executor.ts";
 import {
   assertIdDefined,
+  assertNextVersion,
   assertReferenceDefined,
   assertStringNonEmpty,
   assertTitleNonEmpty,
@@ -34,13 +36,13 @@ export function formatGoalBody(version: number, _statement: GoalStatement): stri
   return lines.join("\n");
 }
 
-/** Body: pivot時の変更履歴追記行 */
-export function formatGoalHistoryLine(version: number, reason: string): string {
+/** Body: pivot時の変更履歴追記行。version は dry-run プレビュー時のみ文字列（プレースホルダ）を許容する。 */
+export function formatGoalHistoryLine(version: VersionLabel, reason: string): string {
   return `| ${formatDate()} | ${version} | ${reason} |\n`;
 }
 
-/** Comment: バージョン管理された本文（L2準拠） */
-export function formatGoalComment(statement: GoalStatement, version: number): string {
+/** Comment: バージョン管理された本文（L2準拠）。version は dry-run プレビュー時のみ文字列を許容する。 */
+export function formatGoalComment(statement: GoalStatement, version: VersionLabel): string {
   const lines: string[] = [];
   lines.push(`# Version: ${version}`);
   lines.push("");
@@ -65,8 +67,74 @@ export function formatGoalComment(statement: GoalStatement, version: number): st
  */
 export interface ProductGoalUseCase {
   set(identifier: ProductGoalIdentifier, statement: GoalStatement): Plan;
-  pivot(identifier: ProductGoalIdentifier, statement: GoalStatement, reason: ChangeReason): Plan;
+  pivot(
+    identifier: ProductGoalIdentifier,
+    statement: GoalStatement,
+    reason: ChangeReason,
+    nextVersion: number,
+  ): Plan;
+  /** dry-run 用: バージョンを確定せず（プレースホルダ）、非バージョンの入力検証のみ行って Plan を返す。 */
+  previewPivot(
+    identifier: ProductGoalIdentifier,
+    statement: GoalStatement,
+    reason: ChangeReason,
+  ): Plan;
   find(identifier: ProductGoalIdentifier): Plan;
+}
+
+/**
+ * pivot / previewPivot 共通の入力検証。バージョン以外の必須項目を検証する。
+ * @param identifier - ProductGoal の識別子
+ * @param statement - 新しいゴール記述
+ * @param reason - 変更理由
+ */
+function assertPivotInputs(
+  identifier: ProductGoalIdentifier,
+  statement: GoalStatement,
+  reason: ChangeReason,
+): void {
+  assertTitleNonEmpty(identifier.title, "ProductGoal title");
+  assertStringNonEmpty(statement.description, "GoalStatement description");
+  assertStringNonEmpty(reason.description, "ChangeReason description");
+  assertIdDefined(identifier.id, "pivot a product goal");
+}
+
+/**
+ * pivot の Plan を構築する。pivot（実値）と previewPivot（プレースホルダ）の単一の構築経路。
+ * @param identifier - ProductGoal の識別子
+ * @param statement - 新しいゴール記述
+ * @param reason - 変更理由
+ * @param version - 履歴行とVersionコメントに用いるバージョン表示値
+ * @returns pivot の Plan
+ */
+function buildGoalPivotPlan(
+  identifier: ProductGoalIdentifier,
+  statement: GoalStatement,
+  reason: ChangeReason,
+  version: VersionLabel,
+): Plan {
+  return {
+    summary: `Pivot product goal: ${identifier.title.value}`,
+    steps: [
+      scopeStep(identifier),
+      {
+        entity: "ProductGoal",
+        operation: "update",
+        params: {
+          itemId: identifier.code,
+          title: identifier.title.value,
+          bodyAppend: formatGoalHistoryLine(version, reason.description),
+        },
+      },
+      {
+        entity: "ProductGoal",
+        operation: "comment",
+        params: {
+          body: formatGoalComment(statement, version),
+        },
+      },
+    ],
+  };
 }
 
 export const productGoalUseCase: ProductGoalUseCase & {
@@ -102,33 +170,15 @@ export const productGoalUseCase: ProductGoalUseCase & {
     };
   },
 
-  pivot(identifier, statement, reason): Plan {
-    assertTitleNonEmpty(identifier.title, "ProductGoal title");
-    assertStringNonEmpty(statement.description, "GoalStatement description");
-    assertStringNonEmpty(reason.description, "ChangeReason description");
-    assertIdDefined(identifier.id, "pivot a product goal");
-    return {
-      summary: `Pivot product goal: ${identifier.title.value}`,
-      steps: [
-        scopeStep(identifier),
-        {
-          entity: "ProductGoal",
-          operation: "update",
-          params: {
-            itemId: identifier.code,
-            title: identifier.title.value,
-            bodyAppend: formatGoalHistoryLine(2, reason.description),
-          },
-        },
-        {
-          entity: "ProductGoal",
-          operation: "comment",
-          params: {
-            body: formatGoalComment(statement, 2),
-          },
-        },
-      ],
-    };
+  pivot(identifier, statement, reason, nextVersion): Plan {
+    assertPivotInputs(identifier, statement, reason);
+    assertNextVersion(nextVersion, "ProductGoal nextVersion");
+    return buildGoalPivotPlan(identifier, statement, reason, nextVersion);
+  },
+
+  previewPivot(identifier, statement, reason): Plan {
+    assertPivotInputs(identifier, statement, reason);
+    return buildGoalPivotPlan(identifier, statement, reason, NEXT_VERSION_PLACEHOLDER);
   },
 
   find(identifier): Plan {
