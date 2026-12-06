@@ -47,8 +47,11 @@ echo '{"title":"Product Goal","pivot":{"description":"New goal","reason":"Change
 echo '{"title":"Product Goal"}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts
 ```
 
-出力にはProductGoalの内容と `code`（Issue番号）が含まれる。 後続のピボット実行でこの `code`
-を使用する。
+出力にはProductGoalの内容と
+`code`（Issue番号）、`nextVersion`（次に採番されるバージョン）が含まれる。 `code`
+は後続のピボット実行で使用する。`nextVersion` は「履歴表の最大バージョン」と「Versionコメントの
+`# Version: N` 最大値」の **大きい方+1** として算出した**提示値**であり、実行時に再確定される（Step
+4 参照）。
 
 <!-- STOP: POが内容を確認し、継続かピボットかを判断する -->
 
@@ -64,13 +67,20 @@ echo '{"title":"Product Goal"}' | deno run -A .opencode/skills/bundles/managemen
 
 ### Step 3: ピボットのdry-runで更新内容を確認（更新フェーズ）
 
-Step 1の出力から取得した `code` を使用して、ピボットのdry-runを実行する。
+Step 1の出力から取得した `code` を使用して、ピボットのdry-runを実行する（`title`
+を変更したい場合のみ明示する。省略時は既定タイトルが使われるため、既存タイトルと異なると Issue
+が改名される点に注意）。
 
 ```bash
 echo '{"title":"Product Goal","pivot":{"description":"<新ゴール>","reason":"<変更理由>","code":"<Step1の出力code>"}}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts --dry-run
 ```
 
-Plan内容（update + comment の2 Step）を確認する。
+Plan内容（Scope解決 + update + comment の3 Step）を確認する。
+
+**`<next-version>` は実行時に確定するバージョンのプレースホルダ**である（dry-run は gh/git
+を呼ばない 不変条件のため、既存コメントを読んで実値を算出しない）。実値は Step 4
+の本実行時に確定して出力される。 入力検証（タイトル・説明・理由の必須チェック）は dry-run
+でも本実行と同じものが行われる。
 
 <!-- STOP: POがdry-run出力を承認する -->
 
