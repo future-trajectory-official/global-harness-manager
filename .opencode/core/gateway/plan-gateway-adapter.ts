@@ -589,6 +589,33 @@ export interface PlanResult extends ExecutionResult {
   getStep(entity: string, operation: string): StepResult | undefined;
 }
 
+/**
+ * 既存本文に追記内容を結合する。
+ *
+ * 追記内容が表行（行頭が `|`。改行始まりは「新しい表の追加」とみなす）で、かつ
+ * 既存本文の最終行も表行である場合のみ、**空行を挟まず**に連結する。
+ * それ以外（見出し・本文・段落直後への表追加）は段落を分けるために空行を挟む。
+ * 既存本文の末尾空白は正規化する（表の行間に空行が入って表が分断されるのを防ぐ）。
+ *
+ * @param currentBody - 既存本文
+ * @param bodyAppend - 追記内容（空文字なら本文を変更しない）
+ * @returns 結合後の本文
+ */
+export function joinBodyAppend(currentBody: string, bodyAppend: string): string {
+  if (!bodyAppend) {
+    return currentBody;
+  }
+  const normalized = currentBody.replace(/\s+$/, "");
+  if (!normalized) {
+    return bodyAppend;
+  }
+  const isTableRowAppend = /^[ \t]*\|/.test(bodyAppend);
+  const appendContent = isTableRowAppend ? bodyAppend.replace(/^[ \t]*/, "") : bodyAppend;
+  const lastLineIsTableRow = /(^|\n)[ \t]*\|[^\n]*$/.test(normalized);
+  const separator = isTableRowAppend && lastLineIsTableRow ? "\n" : "\n\n";
+  return `${normalized}${separator}${appendContent}`;
+}
+
 export class PlanGatewayAdapter implements PlanGateway {
   private readonly stepHandlers = new Map<EntityType, Map<StepOperation, OperationHandler>>();
   private resolvedScope: EntityScope | null = null;
@@ -3081,8 +3108,8 @@ export class PlanGatewayAdapter implements PlanGateway {
       return { operation: "update", success: false, error: view.error };
     }
     const currentBody = view.body;
-    // 既存本文と追記内容の間に空行を入れて Markdown 構造（見出し・リスト）の連結崩れを防ぐ。
-    const newBody = currentBody ? `${currentBody}\n\n${bodyAppend}` : bodyAppend;
+    // 表行を追記する場合に空行を挟むと Markdown の表が分断されるため、joinBodyAppend で結合規則を集約する。
+    const newBody = joinBodyAppend(currentBody, bodyAppend);
     const args = ["issue", "edit", itemId, "--body", newBody, ...this.buildRepoArg()];
     if (title) args.push("--title", title);
     const result = await this.runCommand("gh", args);
