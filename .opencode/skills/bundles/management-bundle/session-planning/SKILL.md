@@ -98,6 +98,19 @@ description: 特定されたWork Packageと文脈に最も適した専門ロー�
   ```
   deno task validate-task <task.mdのパス>
   ```
+- **呼出元に `deno.json` が無い場合**（配布先の呼出元リポジトリ等）は、呼出元に `validate-task`
+  タスク定義が存在しないため、ハーネス側のタスク定義を用います。`task.md` は **絶対パス**で渡し、CWD
+  に依存させないでください。
+  ```
+  cd ~/.harness && deno task validate-task <task.mdの絶対パス>
+  ```
+  それでも解決できない場合は、スクリプトを直接実行します（`<harness>` は配布先 `~/.harness`
+  または原本リポジトリの `.opencode`）。
+  ```
+  deno run -A <harness>/skills/bundles/management-bundle/session-planning/scripts/validate-task.ts \
+    --template <harness>/skills/bundles/management-bundle/session-planning/references/task-template.md \
+    <task.mdの絶対パス>
+  ```
 - 検証は `task-template.md` の `GUARD:REQUIRED_H2`、`GUARD:REQUIRED_H3`、`GUARD:REQUIRED_METRICS`
   を動的にパースして行われます。テンプレートを拡張・変更した場合は、GUARD
   ブロックも併せて更新することで検証ルールが追従します。
