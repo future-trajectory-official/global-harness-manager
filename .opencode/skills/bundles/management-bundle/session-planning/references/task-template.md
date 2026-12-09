@@ -160,9 +160,13 @@ ACごとに「実装→WIP保存→**停止・報告**」を1セットとして�
   - [ ] `git diff origin/<base>` を取得し、4ロール（Architect / Developer / Tester / Refactor）の
         Task tool サブエージェントを**独立並列起動**する
   - [ ] 各エージェントは自ロールのルールファイル（`.opencode/agents/*.md`）を読み、コード差分をレビュー
-  - [ ] AI が4件のレビュー報告を取りまとめ、指摘を **Critical / Medium / Minor** に分類してPOに提示
-  - [ ] PO が対応する指摘を選択 → AI が修正を実施
-- [ ] **[対応]**: レビュー指摘の修正（PO選択分を実装）
+  - [ ] 同一論点への複数指摘を**決定単位へ集約**し、`D-n` で採番する
+  - [ ] 各決定に `severity`（Critical / Medium / Minor）を**属性**として付す
+  - [ ] 提示順は severity ではなく、**Critical** を決定一覧の先頭に置く（見落とし防止）
+  - [ ] 決定一覧を1応答で提示し、PO の判断が分かれる決定のみ1件ずつ確認する（詳細は SKILL.md Step
+        5）
+  - [ ] 確定した決定は計画ファイルの決定一覧へ**継続採番**して追記する（欠番・重複を許さない）
+- [ ] **[レビュー指摘対応]**: レビュー指摘の修正（POが選択した決定を実装）
 - [ ] **[skill:refactoring-loop]**: コード内部構造の改善（挙動不変）
 - [ ] **[skill:quality-verification]**: `deno task qa` 完全版品質検証
 - [ ] **[skill:hybrid-triage-commit] (triage)**: WIPコミットの解体とアトミックコミット再構築
