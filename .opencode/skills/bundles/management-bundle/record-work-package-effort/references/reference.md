@@ -37,3 +37,14 @@ echo '{
 # dry-run（処理内容の確認のみ）
 echo '{"identifier":{"title":"Test","id":"I_kwDOR5-zI88AAAABKcLX9A","code":"612"},"actual":0,"planningReview":"OK","executionReview":"OK"}' | deno run -A --dry-run .opencode/skills/bundles/management-bundle/record-work-package-effort/scripts/record_effort_and_analysis.ts
 ```
+
+## 介入カウント範囲
+
+介入の**定義**（何を1回と数えるか）は `management.md` 4.3 を正とする。本節はその定義を繰り返さず、
+**カウントする期間の境界のみ**を定める。
+
+- **開始**: セッション開始（計画立案の開始）時点。計画立案〜承認の介入も実績に含める。
+- **終了**: セッション終了処理（`/session-end`）の**直前**まで。`/session-end` 中の指摘は、
+  当該セッションの実績に数えない。
+- **除外**: 承認ゲートの往復、仕様確認・選択肢への回答、単なる進行指示（「次へ」等）は介入に数えない
+  （`SKILL.md` Step 1 の「介入に数えないもの（除外）」を適用する）。
