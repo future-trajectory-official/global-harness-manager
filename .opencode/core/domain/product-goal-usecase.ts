@@ -53,6 +53,16 @@ export function formatGoalComment(statement: GoalStatement, version: VersionLabe
 }
 
 /**
+ * pivot / previewPivot の任意オプション。
+ *
+ * - `renameTitle`: update ステップへ `title` を含めるか。既定は `false`（改名は明示 opt-in）。
+ *   `true` のときのみ `title` を Plan に含め、Gateway が Issue タイトルを更新する。
+ */
+export interface PivotOptions {
+  readonly renameTitle?: boolean;
+}
+
+/**
  * ProductGoal エンティティに対する全操作を定義するUseCaseインターフェース。
  *
  * 各メソッドはバリデーション後にPlan（実行計画）を返す。
@@ -72,12 +82,14 @@ export interface ProductGoalUseCase {
     statement: GoalStatement,
     reason: ChangeReason,
     nextVersion: number,
+    options?: PivotOptions,
   ): Plan;
   /** dry-run 用: バージョンを確定せず（プレースホルダ）、非バージョンの入力検証のみ行って Plan を返す。 */
   previewPivot(
     identifier: ProductGoalIdentifier,
     statement: GoalStatement,
     reason: ChangeReason,
+    options?: PivotOptions,
   ): Plan;
   find(identifier: ProductGoalIdentifier): Plan;
 }
@@ -105,6 +117,7 @@ function assertPivotInputs(
  * @param statement - 新しいゴール記述
  * @param reason - 変更理由
  * @param version - 履歴行とVersionコメントに用いるバージョン表示値
+ * @param renameTitle - update ステップへ title を含めるか（false のとき改名しない）
  * @returns pivot の Plan
  */
 function buildGoalPivotPlan(
@@ -112,6 +125,7 @@ function buildGoalPivotPlan(
   statement: GoalStatement,
   reason: ChangeReason,
   version: VersionLabel,
+  renameTitle: boolean,
 ): Plan {
   return {
     summary: `Pivot product goal: ${identifier.title.value}`,
@@ -122,7 +136,7 @@ function buildGoalPivotPlan(
         operation: "update",
         params: {
           itemId: identifier.code,
-          title: identifier.title.value,
+          ...(renameTitle ? { title: identifier.title.value } : {}),
           bodyAppend: formatGoalHistoryLine(version, reason.description),
         },
       },
@@ -170,15 +184,27 @@ export const productGoalUseCase: ProductGoalUseCase & {
     };
   },
 
-  pivot(identifier, statement, reason, nextVersion): Plan {
+  pivot(identifier, statement, reason, nextVersion, options): Plan {
     assertPivotInputs(identifier, statement, reason);
     assertNextVersion(nextVersion, "ProductGoal nextVersion");
-    return buildGoalPivotPlan(identifier, statement, reason, nextVersion);
+    return buildGoalPivotPlan(
+      identifier,
+      statement,
+      reason,
+      nextVersion,
+      options?.renameTitle ?? false,
+    );
   },
 
-  previewPivot(identifier, statement, reason): Plan {
+  previewPivot(identifier, statement, reason, options): Plan {
     assertPivotInputs(identifier, statement, reason);
-    return buildGoalPivotPlan(identifier, statement, reason, NEXT_VERSION_PLACEHOLDER);
+    return buildGoalPivotPlan(
+      identifier,
+      statement,
+      reason,
+      NEXT_VERSION_PLACEHOLDER,
+      options?.renameTitle ?? false,
+    );
   },
 
   find(identifier): Plan {
