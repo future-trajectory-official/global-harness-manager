@@ -69,6 +69,30 @@ interface AssessGoalContinuationInput {
 export { NEXT_VERSION_PLACEHOLDER };
 
 /**
+ * 入力 title が「改名の意思表示」として明示されているかを判定する。
+ * 空文字・空白のみは省略とみなし、改名しない。
+ * @param title - 入力JSONの title（任意）
+ * @returns 非空文字列が明示されている場合のみ true
+ */
+export function isExplicitTitle(title?: string): title is string {
+  return typeof title === "string" && title.trim().length > 0;
+}
+
+/** 表示専用の既定タイトル。scope 既定値（unknown）からは生成しない。 */
+export const DEFAULT_DISPLAY_TITLE = "Product Goal";
+
+/**
+ * 表示用のゴールタイトルを解決する。
+ * title が明示されていればその値、省略・空白のみなら固定の表示タイトルを返す。
+ * scope 既定値（unknown/unknown）はタイトル生成に一切使わない。
+ * @param title - 入力JSONの title（任意）
+ * @returns 表示用タイトル
+ */
+export function resolveDisplayTitle(title?: string): string {
+  return isExplicitTitle(title) ? title.trim() : DEFAULT_DISPLAY_TITLE;
+}
+
+/**
  * 既存コメント群から `# Version: N` の最大値を抽出する。
  * Version表記を持たないコメントは無視する。
  * @param comments - 既存コメント（body を持つ要素）
@@ -172,9 +196,13 @@ export function resolveNextVersion(maxExisting: number): number {
 
 /**
  * 入力JSONのバリデーション。
- * title は任意（省略時はデフォルト値を使用）。pivot 指定時は description, reason, code も必須。
+ * title は任意。指定する場合は文字列であること（数値・null 等は明示エラー）。
+ * pivot 指定時は description, reason, code も必須。
  */
 export function validateInput(input: AssessGoalContinuationInput): void {
+  if (input.title !== undefined && typeof input.title !== "string") {
+    throw new Error("INVALID_INPUT: title must be a string");
+  }
   if (input.pivot) {
     if (!input.pivot.description) {
       throw new Error("INVALID_INPUT: pivot.description is required");
@@ -227,14 +255,41 @@ async function findProductGoal(
 }
 
 /**
+ * pivot の実行 Plan を構築する（識別子の組み立てと rename 意図の受け渡しを1箇所に集約）。
+ * 実実行（pivotProductGoal）の計画構築部を純粋関数として切り出し、配線の退行をテスト可能にする。
+ * @param scope - リポジトリ情報
+ * @param title - 表示用タイトル
+ * @param pivot - ピボット入力
+ * @param nextVersion - 履歴行とVersionコメントに用いるバージョン
+ * @param renameTitle - update ステップへ title を含めるか
+ * @param nodeId - 既存 Issue の node-id（未解決時は "pending"）
+ * @returns pivot の Plan
+ */
+export function buildPivotPlan(
+  scope: EntityScope,
+  title: string,
+  pivot: PivotInput,
+  nextVersion: number,
+  renameTitle: boolean,
+  nodeId = "pending",
+): Plan {
+  const identifier: ProductGoalIdentifier = identify(scope, title, nodeId, pivot.code);
+  const statement: GoalStatement = { description: pivot.description };
+  const reason: ChangeReason = { description: pivot.reason };
+  return productGoalUseCase.pivot(identifier, statement, reason, nextVersion, { renameTitle });
+}
+
+/**
  * 更新フェーズ: ProductGoalをピボットする。
  * code から node-id を解決してから pivot を実行する。
  * 次バージョンは view で取得済みの既存コメントから算出する（追加API呼出なし）。
+ * @param renameTitle - update ステップへ title を含めるか（false のとき改名しない）
  */
 async function pivotProductGoal(
   scope: EntityScope,
   title: string,
   pivot: PivotInput,
+  renameTitle: boolean,
 ): Promise<{ nextVersion: number; result: unknown }> {
   const viewOutput = await viewProductGoal(scope, title, pivot.code);
   if (!viewOutput) {
@@ -246,16 +301,7 @@ async function pivotProductGoal(
   const nodeId = viewOutput.id ?? pivot.code;
   const nextVersion = computeNextVersion(viewOutput);
 
-  const resolvedIdentifier: ProductGoalIdentifier = identify(
-    scope,
-    title,
-    nodeId,
-    pivot.code,
-  );
-  const statement: GoalStatement = { description: pivot.description };
-  const reason: ChangeReason = { description: pivot.reason };
-
-  const pivotPlan = productGoalUseCase.pivot(resolvedIdentifier, statement, reason, nextVersion);
+  const pivotPlan = buildPivotPlan(scope, title, pivot, nextVersion, renameTitle, nodeId);
   const result = await productGoalUseCase.executePlan(pivotPlan);
   return { nextVersion, result };
 }
@@ -266,17 +312,19 @@ async function pivotProductGoal(
  * @param scope - リポジトリ情報
  * @param title - ゴールのタイトル
  * @param pivot - ピボット入力
+ * @param renameTitle - update ステップへ title を含めるか（既定 false）
  * @returns dry-run 出力（nextVersion は実行時確定のプレースホルダ）
  */
 export function buildPivotPreview(
   scope: EntityScope,
   title: string,
   pivot: PivotInput,
+  renameTitle = false,
 ): { summary: string; nextVersion: string; steps: readonly Step[] } {
   const identifier: ProductGoalIdentifier = identify(scope, title, "pending", pivot.code);
   const statement: GoalStatement = { description: pivot.description };
   const reason: ChangeReason = { description: pivot.reason };
-  const plan = productGoalUseCase.previewPivot(identifier, statement, reason);
+  const plan = productGoalUseCase.previewPivot(identifier, statement, reason, { renameTitle });
   return {
     summary: plan.summary,
     nextVersion: NEXT_VERSION_PLACEHOLDER,
@@ -295,7 +343,8 @@ async function main(): Promise<void> {
     validateInput(input);
 
     const scope = input.scope ?? { owner: "unknown", repository: "unknown" };
-    const goalTitle = input.title ?? `Product Goal of ${scope.repository}`;
+    const goalTitle = resolveDisplayTitle(input.title);
+    const renameTitle = isExplicitTitle(input.title);
 
     if (!input.pivot) {
       // 確認フェーズ
@@ -319,12 +368,12 @@ async function main(): Promise<void> {
         // dry-run 不変条件（gh/git を呼び出さない）のため、既存コメントの取得は行わない。
         // 次バージョンは実行時に確定するため、プレビューではプレースホルダを表示する（AC3は確認フェーズが担う）。
         // Plan は Domain の previewPivot が生成する（本実行と同じ構築経路・同じ入力検証）。
-        const previewInput = buildPivotPreview(scope, goalTitle, input.pivot);
+        const previewInput = buildPivotPreview(scope, goalTitle, input.pivot, renameTitle);
         console.log(JSON.stringify(previewInput, null, 2));
         return;
       }
 
-      const result = await pivotProductGoal(scope, goalTitle, input.pivot);
+      const result = await pivotProductGoal(scope, goalTitle, input.pivot, renameTitle);
       console.log(JSON.stringify(result, null, 2));
     }
   } catch (e) {

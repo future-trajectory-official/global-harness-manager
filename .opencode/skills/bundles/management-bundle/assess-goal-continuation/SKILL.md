@@ -27,11 +27,14 @@ tags:
 
 ```bash
 # 確認フェーズ（現状取得）
-echo '{"title":"Product Goal"}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts --dry-run
+echo '{}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts --dry-run
 
 # 更新フェーズ（ピボットdry-run）
-echo '{"title":"Product Goal","pivot":{"description":"New goal","reason":"Changed direction","code":"42"}}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts --dry-run
+echo '{"pivot":{"description":"New goal","reason":"Changed direction","code":"42"}}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts --dry-run
 ```
+
+> `title` は**任意**。明示した場合のみ Issue タイトルを改名する（改名の意思表示）。
+> 省略時は既存タイトルを維持し、改名 API を呼ばない。
 
 入力JSONの詳細は
 [references/reference.md](/.opencode/skills/bundles/management-bundle/assess-goal-continuation/references/reference.md)
@@ -44,7 +47,7 @@ echo '{"title":"Product Goal","pivot":{"description":"New goal","reason":"Change
 現在のProductGoalを検索・取得し、内容をPOに提示する。
 
 ```bash
-echo '{"title":"Product Goal"}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts
+echo '{}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts
 ```
 
 出力にはProductGoalの内容と
@@ -67,27 +70,26 @@ echo '{"title":"Product Goal"}' | deno run -A .opencode/skills/bundles/managemen
 
 ### Step 3: ピボットのdry-runで更新内容を確認（更新フェーズ）
 
-Step 1の出力から取得した `code` を使用して、ピボットのdry-runを実行する（`title`
-を変更したい場合のみ明示する。省略時は既定タイトルが使われるため、既存タイトルと異なると Issue
-が改名される点に注意）。
+Step 1の出力から取得した `code` を使用して、ピボットのdry-runを実行する。 `title`
+は**改名したい場合のみ**明示する。省略時は既存タイトルが維持され、改名されない。
 
 ```bash
-echo '{"title":"Product Goal","pivot":{"description":"<新ゴール>","reason":"<変更理由>","code":"<Step1の出力code>"}}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts --dry-run
+echo '{"pivot":{"description":"<新ゴール>","reason":"<変更理由>","code":"<Step1の出力code>"}}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts --dry-run
 ```
 
 Plan内容（Scope解決 + update + comment の3 Step）を確認する。
 
 **`<next-version>` は実行時に確定するバージョンのプレースホルダ**である（dry-run は gh/git
 を呼ばない 不変条件のため、既存コメントを読んで実値を算出しない）。実値は Step 4
-の本実行時に確定して出力される。 入力検証（タイトル・説明・理由の必須チェック）は dry-run
-でも本実行と同じものが行われる。
+の本実行時に確定して出力される。 入力検証（説明・理由の必須チェック、title の型）は dry-run
+でも本実行と同じものが行われる。`title` は前後の空白を除去して改名に用いる。
 
 <!-- STOP: POがdry-run出力を承認する -->
 
 ### Step 4: ピボットを本実行
 
 ```bash
-echo '{"title":"Product Goal","pivot":{"description":"<新ゴール>","reason":"<変更理由>","code":"<Step1の出力code>"}}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts
+echo '{"pivot":{"description":"<新ゴール>","reason":"<変更理由>","code":"<Step1の出力code>"}}' | deno run -A .opencode/skills/bundles/management-bundle/assess-goal-continuation/scripts/assess_goal_continuation.ts
 ```
 
 ## 入力JSON形式
