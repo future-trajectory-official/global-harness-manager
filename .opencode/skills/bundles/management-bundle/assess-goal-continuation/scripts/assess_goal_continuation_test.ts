@@ -10,12 +10,14 @@ import type {
 } from "../../../../../core/domain/types.ts";
 import {
   assertVersionIncreases,
+  buildPivotPlan,
   buildPivotPreview,
   computeNextVersion,
   extractLastHistoryVersion,
   extractMaxVersion,
   NEXT_VERSION_PLACEHOLDER,
   readComments,
+  resolveDisplayTitle,
   resolveNextVersion,
   validateInput,
 } from "./assess_goal_continuation.ts";
@@ -32,6 +34,48 @@ function makeIdentifier(overrides?: Partial<ProductGoalIdentifier>): ProductGoal
     describe: () => ({ summary: "describe", steps: [] }),
     ...overrides,
   };
+}
+
+/** 選択した dry-run 実行結果（終了コードと標準出力）。 */
+interface DryRunResult {
+  readonly code: number;
+  readonly stdout: string;
+}
+
+/**
+ * スクリプトを dry-run モードで子プロセス起動し、入力を JSON で渡す。
+ * gh/git を呼ばないため通信なしで決定的に検証できる。
+ * @param input - stdin に渡す入力オブジェクト
+ * @returns 終了コードと標準出力
+ */
+async function runCliDryRun(input: unknown): Promise<DryRunResult> {
+  const scriptUrl = new URL("./assess_goal_continuation.ts", import.meta.url);
+  const command = new Deno.Command(Deno.execPath(), {
+    args: ["run", "-A", scriptUrl.pathname, "--dry-run"],
+    stdin: "piped",
+    stdout: "piped",
+    stderr: "piped",
+  });
+  const child = command.spawn();
+  const writer = child.stdin.getWriter();
+  await writer.write(new TextEncoder().encode(JSON.stringify(input)));
+  await writer.close();
+  const { code, stdout } = await child.output();
+  return { code, stdout: new TextDecoder().decode(stdout) };
+}
+
+/**
+ * dry-run 出力から pivot Plan の update ステップを取り出す。
+ * @param stdout - dry-run の標準出力（JSON）
+ * @returns update ステップ、存在しなければ undefined
+ */
+function findUpdateStep(stdout: string): { params: Record<string, unknown> } | undefined {
+  const plan = JSON.parse(stdout) as {
+    steps?: Array<{ operation?: string; params?: Record<string, unknown> }>;
+  };
+  return plan.steps?.find((step) => step.operation === "update") as
+    | { params: Record<string, unknown> }
+    | undefined;
 }
 
 Deno.test("assess-goal-continuation - 確認フェーズ: find が view Plan を生成する", () => {
@@ -81,6 +125,117 @@ Deno.test("assess-goal-continuation - dry-run プレビューが previewPivot �
   assertEquals(
     preview.steps.map((s) => `${s.entity}:${s.operation}`),
     actual.steps.map((s) => `${s.entity}:${s.operation}`),
+  );
+});
+
+/**
+ * ユースケース: title を省略した pivot が Issue タイトルを改名しないこと
+ * 検証意図: options 省略時（既定 renameTitle=false）の update ステップに title が含まれない
+ */
+Deno.test("assess-goal-continuation - title 省略時は pivot の update に title を含めない", () => {
+  const identifier = makeIdentifier();
+  const statement: GoalStatement = { description: "New goal" };
+  const reason: ChangeReason = { description: "Direction changed" };
+  const plan = productGoalUseCase.pivot(identifier, statement, reason, 2);
+
+  assertEquals(plan.steps[1].operation, "update");
+  assert(
+    !Object.prototype.hasOwnProperty.call(plan.steps[1].params, "title"),
+    "update params must not contain title when title is omitted",
+  );
+});
+
+/**
+ * ユースケース: 実実行経路が使う Plan 構築ヘルパーが改名意図を正しく反映すること
+ * 検証意図: buildPivotPlan(renameTitle=false) は title を含めず、true のときのみ含める
+ */
+Deno.test("assess-goal-continuation - buildPivotPlan が renameTitle を配線する", () => {
+  const pivot = { description: "New goal", reason: "Changed", code: "42" };
+
+  const noRename = buildPivotPlan(makeScope(), "Product Goal", pivot, 2, false);
+  assert(!Object.prototype.hasOwnProperty.call(noRename.steps[1].params, "title"));
+
+  const rename = buildPivotPlan(makeScope(), "My Goal", pivot, 2, true);
+  assertEquals(rename.steps[1].params.title, "My Goal");
+});
+
+/**
+ * ユースケース: title 省略時の CLI dry-run が改名を予告しないこと
+ * 検証意図: dry-run 出力を構造として解釈し、update ステップに title キーが無い
+ */
+Deno.test("assess-goal-continuation - title 省略の CLI dry-run は update に title を出さない", async () => {
+  const { code, stdout } = await runCliDryRun({
+    pivot: { description: "d", reason: "r", code: "42" },
+  });
+
+  assertEquals(code, 0);
+  const update = findUpdateStep(stdout);
+  assert(update, "update step must exist");
+  assert(
+    !Object.prototype.hasOwnProperty.call(update?.params ?? {}, "title"),
+    `update params must not contain title: ${stdout}`,
+  );
+});
+
+/**
+ * ユースケース: title を明示した pivot は Issue タイトルを更新すること
+ * 検証意図: renameTitle=true のとき update ステップに identifier.title が入る
+ */
+Deno.test("assess-goal-continuation - title 明示時は pivot の update に title を含める", () => {
+  const identifier = makeIdentifier({ title: { value: "My Goal" } });
+  const statement: GoalStatement = { description: "New goal" };
+  const reason: ChangeReason = { description: "Direction changed" };
+  const plan = productGoalUseCase.pivot(identifier, statement, reason, 2, { renameTitle: true });
+
+  assertEquals(plan.steps[1].operation, "update");
+  assertEquals(plan.steps[1].params.title, "My Goal");
+});
+
+/**
+ * ユースケース: title 明示時の CLI dry-run が改名を予告すること
+ * 検証意図: 入力 title が update ステップの title として出力される
+ */
+Deno.test("assess-goal-continuation - title 明示の CLI dry-run は update に title を出す", async () => {
+  const { code, stdout } = await runCliDryRun({
+    title: "My Goal",
+    pivot: { description: "d", reason: "r", code: "42" },
+  });
+
+  assertEquals(code, 0);
+  assertEquals(findUpdateStep(stdout)?.params.title, "My Goal");
+});
+
+/**
+ * ユースケース: scope 未解決でもタイトル生成に既定値 unknown を使わないこと
+ * 検証意図: 省略・空白・空文字の title は固定表示タイトルになり "unknown" を含まない
+ */
+Deno.test("assess-goal-continuation - resolveDisplayTitle: unknown を含むタイトルを生成しない", () => {
+  assertEquals(resolveDisplayTitle(undefined), "Product Goal");
+  assertEquals(resolveDisplayTitle(""), "Product Goal");
+  assertEquals(resolveDisplayTitle("   "), "Product Goal");
+  assert(!resolveDisplayTitle(undefined).includes("unknown"));
+});
+
+/**
+ * ユースケース: scope・title 省略時の CLI dry-run が unknown を出力しないこと
+ * 検証意図: 入力から scope を落としても "unknown" が表示に現れない
+ */
+Deno.test("assess-goal-continuation - scope/title 省略の CLI dry-run に unknown が現れない", async () => {
+  const { code, stdout } = await runCliDryRun({
+    pivot: { description: "d", reason: "r", code: "42" },
+  });
+
+  assertEquals(code, 0);
+  const plan = JSON.parse(stdout) as { summary?: string };
+  assert(
+    !(plan.summary ?? "").includes("unknown"),
+    `dry-run summary must not contain unknown: ${stdout}`,
+  );
+  const update = findUpdateStep(stdout);
+  assert(update, "update step must exist");
+  assert(
+    !Object.prototype.hasOwnProperty.call(update?.params ?? {}, "title"),
+    `update params must not contain title: ${stdout}`,
   );
 });
 
@@ -144,6 +299,14 @@ Deno.test("assess-goal-continuation - pivot.code 欠落でエラー", () => {
 
 Deno.test("assess-goal-continuation - title 省略時は妥当", () => {
   validateInput({});
+});
+
+Deno.test("assess-goal-continuation - title が文字列以外ならエラー", () => {
+  assertThrows(
+    () => validateInput({ title: 123 as unknown as string }),
+    Error,
+    "INVALID_INPUT: title must be a string",
+  );
 });
 
 Deno.test("assess-goal-continuation - pivot全項目ありは妥当", () => {
