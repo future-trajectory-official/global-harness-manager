@@ -189,3 +189,8 @@ WP #<番号>: initial <a> − resolved <b> + incurred <c> + discovered <d> − d
 | `session-planning/scripts/validate-task.ts`               | `requiredMetrics` の旧フィールド名            |
 | `record-work-package-effort/references/reference.md`      | `actual = 実績介入回数`                       |
 | `record-work-package-metrics/references/metrics-guide.md` | セッションメトリクス側の介入回数記述          |
+
+> **新単位の様式を先に持つ文書**（適用開始スプリント以降に有効。適用前は「未適用」として扱う）:
+> `session-planning/references/effort-reestimate.md` と
+> `session-planning/assets/implementation_plan_template.md`。切替WPで単位を切り替えるまで、
+> `planned` の ProjectV2 記録は介入回数ベースのままとする。
