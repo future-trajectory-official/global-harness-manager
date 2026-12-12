@@ -31,6 +31,25 @@
 | ---- | ------------------ | ----- | --------------------------- | ------------------ |
 | D-1  | [POが確定した決定] | 論点1 | [Critical / Medium / Minor] | [根拠・PO委任の別] |
 
+## 計画後見積（再導出）
+
+`session-planning` Step 2（暫定）と Step 6-4（確定・凍結）で再導出した `planned` を記録する。
+数量の定義の正は `.github/context/management.md` §4.2.1、**記法・記入例の正は
+`.opencode/guides/effort-metrics-guide.md` §3.1**、手順の正は
+[references/effort-reestimate.md](/.opencode/skills/bundles/management-bundle/session-planning/references/effort-reestimate.md)
+を参照する。
+
+```
+WP #<番号>: initial <a> − resolved <b> + incurred <c> + discovered <d> − dismissed <e> = remaining <f>
+            → planned <g>（= resolved <b> + remaining <f>） → actual <h>（= resolved <b> + 実装 <i>）
+```
+
+- `planned` はPO承認時点で凍結し、遡って書き換えない。
+- `planned < initial` は正常（初期見積の過大を計画で是正した状態）。
+- 決定ログは追記する（**列構成の正は `effort-metrics-guide.md` §3.2**）。
+- **適用開始前のスプリント**: 本節は「未適用」と記し、`task.md` の `計画後見積 (想定介入回数)`
+  のみを記録する（新単位の適用は切替WPで行う）。
+
 ## 具体的な作業ステップ
 
 ### Step 1: 検証条件の定義 (RED)
