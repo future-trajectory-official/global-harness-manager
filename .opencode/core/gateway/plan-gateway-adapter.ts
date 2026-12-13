@@ -245,7 +245,7 @@ export function applyAcceptanceCriteriaDone(
  * @param text Sprint Board の `harness-effort-summary`（TEXT）値
  * @returns 計画前見積（initialEstimate）と計画後見積（plannedEstimate）
  */
-function parseEffortEstimates(
+export function parseEffortEstimates(
   text: string | null | undefined,
 ): { initialEstimate: number | null; plannedEstimate: number | null } {
   if (!text) return { initialEstimate: null, plannedEstimate: null };

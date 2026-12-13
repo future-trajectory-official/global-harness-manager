@@ -22,6 +22,10 @@ const DISCUSSION_HEADING = "## 論点（未確定の設計判断）";
 const AC_HEADING = "## 受入基準 (AC)";
 const STEPS_HEADING = "## 具体的な作業ステップ";
 const DECISIONS_HEADING = "### 決定一覧";
+const PLANNED_EFFORT_HEADING = "## 計画後見積（再導出）";
+
+/** 計画後見積節に必須の語彙（空節・語彙欠落を検知する） */
+const PLANNED_EFFORT_VOCABULARY = ["remaining", "planned < initial", "凍結"] as const;
 
 /** 論点節に必須の語彙（見出し行を除いた本文で確認する） */
 const DISCUSSION_VOCABULARY = ["論点", "選択肢", "推奨", "決定"] as const;
@@ -96,6 +100,54 @@ function hasLineStartingWith(content: string, prefix: string): boolean {
 }
 
 /**
+ * 節の本文（見出し行を除いた2行目以降）を取り出す。
+ * @param section 見出しを含む節の本文
+ * @returns 見出し行を除いた本文
+ */
+function extractBody(section: string): string {
+  return section.split("\n").slice(1).join("\n");
+}
+
+/**
+ * 計画後見積（再導出）節の存在・語彙・配置を検証する。
+ * @param content 実装計画テンプレート全文
+ * @returns 不備メッセージの一覧
+ */
+function checkPlannedEffortSection(content: string): string[] {
+  const errors: string[] = [];
+  const headingText = PLANNED_EFFORT_HEADING.replace(/^## /, "");
+  if (!hasHeading(content, 2, headingText)) {
+    return [`計画後見積節が見つかりません（H2見出し）: ${PLANNED_EFFORT_HEADING}`];
+  }
+  const headingCount = content.split(PLANNED_EFFORT_HEADING).length - 1;
+  if (headingCount !== 1) {
+    errors.push(`計画後見積節が ${headingCount} 個あります（1個であること）`);
+  }
+  const section = extractH2Section(content, PLANNED_EFFORT_HEADING);
+  const body = extractBody(section);
+  if (body.trim() === "") {
+    errors.push("計画後見積節の本文が空です");
+  }
+  // 見出し行を除いた本文で語彙を確認する（見出しの語で空振りしないようにする）
+  for (const word of PLANNED_EFFORT_VOCABULARY) {
+    if (!body.includes(word)) errors.push(`計画後見積節に語彙「${word}」がありません`);
+  }
+
+  const ordered = [DISCUSSION_HEADING, PLANNED_EFFORT_HEADING, STEPS_HEADING];
+  const missing = ordered.filter((heading) => content.indexOf(heading) === -1);
+  if (missing.length > 0) {
+    errors.push(`計画後見積節の配置判定に必要な見出しがありません: ${missing.join(" / ")}`);
+  } else {
+    const indexes = ordered.map((heading) => content.indexOf(heading));
+    const sorted = indexes.every((value, i) => i === 0 || indexes[i - 1] < value);
+    if (!sorted) {
+      errors.push("計画後見積節の配置が 論点 → 計画後見積 → 作業ステップ の順になっていません");
+    }
+  }
+  return errors;
+}
+
+/**
  * 実装計画テンプレートの構造不備を列挙する（空配列なら構造は健全）。
  * @param content 実装計画テンプレート全文
  * @returns 不備メッセージの一覧
@@ -113,7 +165,7 @@ function checkPlanTemplate(content: string): string[] {
   }
 
   // 見出し自身に「論点」が含まれるため、本文（2行目以降）で語彙を確認する
-  const body = discussion.split("\n").slice(1).join("\n");
+  const body = extractBody(discussion);
   for (const word of DISCUSSION_VOCABULARY) {
     if (!body.includes(word)) errors.push(`論点節に語彙「${word}」がありません`);
   }
@@ -151,6 +203,8 @@ function checkPlanTemplate(content: string): string[] {
   if (headingCount !== 1) {
     errors.push(`論点節が ${headingCount} 個あります（1個であること）`);
   }
+
+  errors.push(...checkPlannedEffortSection(content));
 
   return errors;
 }
@@ -242,6 +296,32 @@ Deno.test("実装計画テンプレートの構造が健全である", async () 
 });
 
 /**
+ * ユースケース: 計画後見積（再導出）節が記録場所として機能すること
+ * 検証意図: 節・必須語彙・配置が揃い、節欠落・H3降格・重複見出しが合格しないことを確認する
+ */
+Deno.test("計画後見積（再導出）節が語彙と配置を満たす", async () => {
+  const content = await Deno.readTextFile(PLAN_TEMPLATE_URL);
+  assertEquals(checkPlannedEffortSection(content), []);
+  assert(
+    checkPlannedEffortSection(content.replace(PLANNED_EFFORT_HEADING, "## 見積")).length > 0,
+    "計画後見積節を欠くテンプレートが合格してしまいました",
+  );
+  // H3降格（### は ## を部分文字列として含むため、行頭一致の検査で検知できること）
+  assert(
+    checkPlannedEffortSection(content.replace(PLANNED_EFFORT_HEADING, `#${PLANNED_EFFORT_HEADING}`))
+      .length > 0,
+    "H3へ降格した計画後見積節が合格してしまいました",
+  );
+  // 重複見出し
+  assert(
+    checkPlannedEffortSection(`${content}\n${PLANNED_EFFORT_HEADING}\n\n重複節\n`).some((error) =>
+      error.includes("個あります")
+    ),
+    "重複した計画後見積節が合格してしまいました",
+  );
+});
+
+/**
  * ユースケース: タスクテンプレートの GUARD 契約が本文と整合していること
  * 検証意図: Phase 見出し・H2・メトリクス・Phase 3 キーワードが GUARD と本文の双方に存在することを確認する
  */
@@ -279,6 +359,29 @@ Deno.test("改変されたテンプレートを不合格にできる（検証が
   assert(
     checkTaskTemplate(guardKeywordRemoved).some((error) => error.includes("GUARD の Phase 3")),
     "GUARD からキーワードを削除したタスクテンプレートが合格してしまいました",
+  );
+
+  const plannedSection = extractH2Section(plan, PLANNED_EFFORT_HEADING);
+  const plannedBody = extractBody(plannedSection);
+  const plannedEmpty = plan.replace(plannedBody, "\n");
+  assert(
+    checkPlannedEffortSection(plannedEmpty).some((error) => error.includes("本文が空")),
+    "空の計画後見積節が合格してしまいました（本文が空の検知が効いていません）",
+  );
+
+  const vocabularyRemoved = plan.replace(
+    plannedBody,
+    plannedBody.split("凍結").join("確定"),
+  );
+  assert(
+    checkPlannedEffortSection(vocabularyRemoved).some((error) => error.includes("凍結")),
+    "語彙を1語削除した計画後見積節が合格してしまいました",
+  );
+
+  const plannedMoved = `${plan.replace(plannedSection, "")}\n${plannedSection}\n`;
+  assert(
+    checkPlannedEffortSection(plannedMoved).some((error) => error.includes("配置")),
+    "計画後見積節を末尾へ移動した計画テンプレートが合格してしまいました",
   );
 
   const bodyKeywordRemoved = task.replace("**[レビュー指摘対応]**", "**[対応]**");
