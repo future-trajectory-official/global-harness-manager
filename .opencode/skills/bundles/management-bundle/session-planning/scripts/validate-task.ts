@@ -19,7 +19,11 @@ export interface ValidationResult {
 const DEFAULT_RULES: GuardRules = {
   requiredH2s: ["📊 セッションメトリクス & 予実管理", "📋 実行タスク一覧"],
   requiredH3s: ["Phase 1", "Phase 2", "Phase 3", "Phase 4"],
-  requiredMetrics: ["計画前見積 (想定介入回数)", "計画後見積 (想定介入回数)", "完了時実績"],
+  requiredMetrics: [
+    "計画前見積 (initial)",
+    "計画後見積 (planned)",
+    "完了時実績 (actual)",
+  ],
   requiredTasks: [],
 };
 
@@ -127,11 +131,14 @@ function getPhaseSection(content: string, phaseName: string): string {
  * 介入履歴セクションをチェックし、完了時実績 > 0 にも関わらず
  * 介入履歴エントリが 1 件も記録されていない場合に警告メッセージを返す。
  *
+ * 完了時実績フィールドは新表記 `**完了時実績 (actual)**` のみを受理する。旧表記の `task.md` は
+ * 当時の記録であり、遡及して再解釈しない（対象外）。
+ *
  * @param content - task.md の全文
  * @returns 警告メッセージ（問題がない場合は null）
  */
 export function checkInterventionHistory(content: string): string | null {
-  const actualMatch = content.match(/\*\*完了時実績\*\*:\s*(\d+)/);
+  const actualMatch = content.match(/\*\*完了時実績 \(actual\)\*\*:\s*(\d+)/);
   if (!actualMatch) return null;
   const actual = parseInt(actualMatch[1], 10);
   if (actual <= 0) return null;
