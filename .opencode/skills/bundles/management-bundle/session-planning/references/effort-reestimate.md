@@ -77,9 +77,10 @@ actual    = resolved + resolved_impl
 
 ### 4.3 承認後の記録先
 
-- 現行の `start-work-package` は**介入回数ベース**の `planned_estimate`
-  を記録する。新単位（意思決定の数） の ProjectV2
-  記録は**切替WPで実装する**（本WPでは実装・記録しない）。
+- `start-work-package` は**新単位**で `planned` を再導出し、ProjectV2 の `planned_estimate`
+  に記録する（切替WP #942 で実装済み）。
+- 内訳（`initial` / `resolved` / `incurred` / `discovered` / `dismissed` / `remaining` /
+  `planned`）は WP本文のエビデンス行へ転記する。
 - 本スキルは計画値と根拠の提示までを担い、ProjectV2 への書込みは行わない。
 
 ### 4.4 セッション終了前の転記（証跡消失防止）
