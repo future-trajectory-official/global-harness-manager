@@ -169,7 +169,8 @@ WP #<番号>: initial <a> − resolved <b> + incurred <c> + discovered <d> − d
 
 - 本単位は**導入スプリント以降**に適用します。適用開始スプリントは、各プロジェクトの管理定義（`product.md`
   等）またはスプリント計画で明示します。
-- 導入前のスプリントは「介入回数」で記録されたデータです。**遡及して再解釈しません**。
+- **本プロジェクトの適用開始は Sprint 34**（PBI #900 の決定）。Sprint 33 以前は旧単位で記録された
+  データです。**遡及して再解釈しません**。
 - 導入前後を比較する場合は、単位差を必ず明記します。
 
 ## 9. 関連ドキュメント
@@ -178,18 +179,19 @@ WP #<番号>: initial <a> − resolved <b> + incurred <c> + discovered <d> − d
 - 記入規則: `backlog-guidelines.md` 2.2.1
 - 評価指標: `metrics-guide.md` §2
 
-## 10. 未移行の文書（導入スプリントまでに更新する）
+## 10. 移行状況（旧単位記述の解消）
 
-以下は旧「介入回数」の記述が残っている文書です。**導入スプリントより前に新単位へ更新**し、更新が完了するまで配布しないでください。
+旧単位の記述を持つ文書は、切替WP #942（Sprint 33）で**すべて新単位へ更新済み**です。
+下表は移行の証跡であり、未移行の文書はありません。
 
-| 文書                                                      | 残っている旧記述                              |
-| --------------------------------------------------------- | --------------------------------------------- |
-| `sprint-reflection-guide.md`                              | 実績 Effort（介入回数）とサイズ別の回数閾値   |
-| `session-planning/references/task-template.md`            | 「計画前見積 (想定介入回数)」等のフィールド名 |
-| `session-planning/scripts/validate-task.ts`               | `requiredMetrics` の旧フィールド名            |
-| `record-work-package-metrics/references/metrics-guide.md` | セッションメトリクス側の介入回数記述          |
+| 文書                                                      | 実施した更新                                             |
+| --------------------------------------------------------- | -------------------------------------------------------- |
+| `sprint-reflection-guide.md`                              | `planned` vs `actual` と内訳による予実差分析へ全面改訂   |
+| `session-planning/references/task-template.md`            | メトリクス欄を `(initial)` / `(planned)` / `(actual)` へ |
+| `session-planning/scripts/validate-task.ts`               | `requiredMetrics` を新表記へ（旧表記は後方互換で読取）   |
+| `record-work-package-metrics/references/metrics-guide.md` | Effort の説明を「意思決定の数」へ                        |
+| `start-work-package/SKILL.md` / `references/reference.md` | 計画後見積の再導出と内訳入力を新単位へ                   |
 
-> **新単位の様式を先に持つ文書**（適用開始スプリント以降に有効。適用前は「未適用」として扱う）:
-> `session-planning/references/effort-reestimate.md` と
-> `session-planning/assets/implementation_plan_template.md`。切替WPで単位を切り替えるまで、
-> `planned` の ProjectV2 記録は介入回数ベースのままとする。
+> - **配布の条件**: `~/.harness/` への配布は、統合ブランチのPRが `main` へマージされた後に行う。
+> - 新単位の様式を先に持っていた `session-planning/references/effort-reestimate.md` と
+>   `session-planning/assets/implementation_plan_template.md` は、本切替をもって適用開始となる。

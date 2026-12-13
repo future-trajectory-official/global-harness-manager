@@ -37,7 +37,7 @@ POから「次のフェーズに進めて」または同等の明示的な指示
 - **ロール**: 進行役（例：`[scrum-master.md](/.opencode/agents/scrum-master.md)`）
 - **実行スキル**:
   `[record-work-package-effort](/.opencode/skills/bundles/management-bundle/record-work-package-effort/SKILL.md)`
-- **内容**: セッションの実績effort（介入回数）と乖離理由をGitHub Issueに記録します。
+- **内容**: セッションの実績effort（意思決定の数）と乖離理由をGitHub Issueに記録します。
 
 **停止指示**: 次のステップの内容を先読みして実行してはならない。PO の次の指示を待て。
 

@@ -24,9 +24,9 @@ GUARD:REQUIRED_H3
 - Phase 4
 
 GUARD:REQUIRED_METRICS
-- 計画前見積 (想定介入回数)
-- 計画後見積 (想定介入回数)
-- 完了時実績
+- 計画前見積 (initial)
+- 計画後見積 (planned)
+- 完了時実績 (actual)
 -->
 
 ## 📊 セッションメトリクス & 予実管理
@@ -42,9 +42,9 @@ const VALID_TASK = `# Task Tracking: Some Feature
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 2 回
-- **計画後見積 (想定介入回数)**: 3 回
-- **完了時実績**: 0
+- **計画前見積 (initial)**: 2 件
+- **計画後見積 (planned)**: 3 件
+- **完了時実績 (actual)**: 0
 
 ## 📋 実行タスク一覧
 
@@ -101,9 +101,9 @@ Deno.test("parseGuardBlock extracts all required H3s from template", () => {
 Deno.test("parseGuardBlock extracts all required metrics from template", () => {
   const rules = assertRules(SAMPLE_TEMPLATE);
   assertEquals(rules.requiredMetrics, [
-    "計画前見積 (想定介入回数)",
-    "計画後見積 (想定介入回数)",
-    "完了時実績",
+    "計画前見積 (initial)",
+    "計画後見積 (planned)",
+    "完了時実績 (actual)",
   ]);
 });
 
@@ -239,8 +239,8 @@ GUARD:REQUIRED_H3
 - Phase 4
 
 GUARD:REQUIRED_METRICS
-- 計画前見積 (想定介入回数)
-- 計画後見積 (想定介入回数)
+- 計画前見積 (initial)
+- 計画後見積 (planned)
 - 完了時実績
 
 GUARD:REQUIRED_TASKS
@@ -273,9 +273,9 @@ const VALID_TASK_WITH_KEYWORDS = `# Task Tracking: Some Feature
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 2 回
-- **計画後見積 (想定介入回数)**: 3 回
-- **完了時実績**: 0
+- **計画前見積 (initial)**: 2 件
+- **計画後見積 (planned)**: 3 件
+- **完了時実績 (actual)**: 0
 
 ## 📋 実行タスク一覧
 
@@ -435,9 +435,9 @@ GUARD:REQUIRED_H2
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 1 回
-- **計画後見積 (想定介入回数)**: 1 回
-- **完了時実績**: 0
+- **計画前見積 (initial)**: 1 件
+- **計画後見積 (planned)**: 1 件
+- **完了時実績 (actual)**: 0
 
 ## 📋 実行タスク一覧
 
@@ -472,9 +472,9 @@ const TASK_WITH_INTERVENTIONS = `# Task
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 1 回
-- **計画後見積 (想定介入回数)**: 1 回
-- **完了時実績**: 2
+- **計画前見積 (initial)**: 1 件
+- **計画後見積 (planned)**: 1 件
+- **完了時実績 (actual)**: 2
 
 ### 💬 介入履歴
 
@@ -489,9 +489,9 @@ const TASK_WITH_ZERO_ACTUAL = `# Task
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 1 回
-- **計画後見積 (想定介入回数)**: 1 回
-- **完了時実績**: 0
+- **計画前見積 (initial)**: 1 件
+- **計画後見積 (planned)**: 1 件
+- **完了時実績 (actual)**: 0
 
 ### 💬 介入履歴
 
@@ -504,9 +504,9 @@ const TASK_NO_INTERVENTIONS_WITH_ACTUAL = `# Task
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 1 回
-- **計画後見積 (想定介入回数)**: 1 回
-- **完了時実績**: 1
+- **計画前見積 (initial)**: 1 件
+- **計画後見積 (planned)**: 1 件
+- **完了時実績 (actual)**: 1
 
 ### 💬 介入履歴と理由
 
@@ -519,9 +519,9 @@ const TASK_NO_HISTORY_SECTION = `# Task
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 1 回
-- **計画後見積 (想定介入回数)**: 1 回
-- **完了時実績**: 2
+- **計画前見積 (initial)**: 1 件
+- **計画後見積 (planned)**: 1 件
+- **完了時実績 (actual)**: 2
 `;
 
 const TASK_NON_NUMERIC_ACTUAL = `# Task
@@ -530,9 +530,9 @@ const TASK_NON_NUMERIC_ACTUAL = `# Task
 
 ### ⏳ 見積もりと実績
 
-- **計画前見積 (想定介入回数)**: 1 回
-- **計画後見積 (想定介入回数)**: 1 回
-- **完了時実績**: N/A
+- **計画前見積 (initial)**: 1 件
+- **計画後見積 (planned)**: 1 件
+- **完了時実績 (actual)**: N/A
 `;
 
 /**
@@ -604,4 +604,53 @@ Deno.test("validateTaskMd fixture invalid-task.md fails", async () => {
   const content = await Deno.readTextFile(url);
   const result = validateTaskMd(content);
   assertEquals(result.valid, false);
+});
+
+// --- drift guard: 実テンプレートとの結合 ---
+
+/** 正となる実テンプレートの絶対パス。 */
+const REAL_TEMPLATE_PATH = new URL("../references/task-template.md", import.meta.url);
+
+/**
+ * ユースケース: 実テンプレートの GUARD が既定ルールと同じメトリクス名を宣言していること
+ * 検証意図: template と DEFAULT_RULES の二重管理が drift したら検出できる（golden 固定）
+ */
+Deno.test("real task-template GUARD metrics match the default contract", () => {
+  const raw = Deno.readTextFileSync(REAL_TEMPLATE_PATH);
+  const rules = parseGuardBlock(raw);
+  assertEquals(rules?.requiredMetrics, [
+    "計画前見積 (initial)",
+    "計画後見積 (planned)",
+    "完了時実績 (actual)",
+  ]);
+});
+
+/**
+ * ユースケース: 実テンプレート本文（GUARD ブロック除去後）が既定ルールで合格すること
+ * 検証意図: テンプレート本文と validate-task の既定値が整合している
+ */
+Deno.test("real task-template body satisfies the default rules", () => {
+  const raw = Deno.readTextFileSync(REAL_TEMPLATE_PATH);
+  const body = raw.replace(/<!--[\s\S]*?-->/g, "");
+  const result = validateTaskMd(body);
+  assertEquals(result.errors, []);
+  assertEquals(result.valid, true);
+});
+
+/**
+ * ユースケース: 旧表記の完了時実績を受理しないこと
+ * 検証意図: 互換分岐を撤去したため、`**完了時実績**: 2` は未検出（警告なし）となる
+ */
+Deno.test("checkInterventionHistory ignores the legacy completed-effort label", () => {
+  const legacy = `# Task
+
+## 📊 セッションメトリクス & 予実管理
+
+### ⏳ 見積もりと実績
+
+- **計画前見積 (initial)**: 1 件
+- **計画後見積 (planned)**: 1 件
+- **完了時実績**: 2
+`;
+  assertEquals(checkInterventionHistory(legacy), null);
 });
