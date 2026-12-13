@@ -7,6 +7,7 @@ import {
   filterProjectSearchItems,
   isOrganizationUnresolved,
   joinBodyAppend,
+  parseEffortEstimates,
   PlanGatewayAdapter,
   toUserProjectQuery,
   upsertVelocitySection,
@@ -2970,65 +2971,45 @@ Deno.test("ProductBacklogItem search - should search by PBI label", async () => 
   assertStringIncludes(calls[0].args.join(" "), "--label type:PBI");
 });
 
-Deno.test("ProductBacklogItem analyzeEffort - should aggregate subIssues effort and return output", async () => {
-  const runner = (_cmd: string, args: string[]): Promise<ExecuteResult> => {
-    const cmdStr = args.join(" ");
-    if (cmdStr.includes("api graphql")) {
+/**
+ * analyzeEffort 用の subIssue ノードを生成する。
+ * @param effort `harness-effort-summary` の値
+ * @returns GraphQL の subIssues.nodes 要素
+ */
+function effortSubIssueNode(effort: Record<string, unknown>) {
+  return {
+    projectItems: {
+      nodes: [{ project: { number: 10 }, effortField: { text: JSON.stringify(effort) } }],
+    },
+  };
+}
+
+/**
+ * analyzeEffort 用に subIssues を返す runner を生成する。
+ * @param nodes subIssues.nodes の配列
+ * @returns gh 実行結果を返す runner
+ */
+function analyzeEffortRunner(nodes: unknown[]) {
+  return (_cmd: string, args: string[]): Promise<ExecuteResult> => {
+    if (args.join(" ").includes("api graphql")) {
       return Promise.resolve({
         code: 0,
         stdout: JSON.stringify({
-          data: {
-            repository: {
-              issue: {
-                subIssues: {
-                  nodes: [
-                    {
-                      projectItems: {
-                        nodes: [
-                          {
-                            project: { number: 10 },
-                            effortField: {
-                              text: JSON.stringify({
-                                initial_estimate: 2,
-                                planned_estimate: 3,
-                                actual: 4,
-                              }),
-                            },
-                          },
-                        ],
-                      },
-                    },
-                    {
-                      projectItems: {
-                        nodes: [
-                          {
-                            project: { number: 10 },
-                            effortField: {
-                              text: JSON.stringify({
-                                initial_estimate: 1,
-                                planned_estimate: 1,
-                                actual: 1,
-                              }),
-                            },
-                          },
-                        ],
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          },
+          data: { repository: { issue: { subIssues: { nodes } } } },
         }),
         stderr: "",
       });
     }
     return Promise.resolve({ code: 0, stdout: "", stderr: "" });
   };
+}
 
-  const adapter = makeAdapter(runner);
-  adapter.setProjectBoardNumbers(10, 10);
-  const plan: Plan = {
+/**
+ * analyzeEffort の実行Planを生成する。
+ * @returns itemId=42 の analyzeEffort Plan
+ */
+function analyzeEffortPlan(): Plan {
+  return {
     summary: "analyze effort",
     steps: [
       {
@@ -3038,7 +3019,21 @@ Deno.test("ProductBacklogItem analyzeEffort - should aggregate subIssues effort 
       },
     ],
   };
-  const result = await adapter.execute(plan);
+}
+
+/**
+ * ユースケース: PBI配下WPの effort を合算して返すこと
+ * 検証意図: initial/planned/actual の合計が各WPの値の総和と一致することを確認する
+ */
+Deno.test("ProductBacklogItem analyzeEffort - should aggregate subIssues effort and return output", async () => {
+  const adapter = makeAdapter(
+    analyzeEffortRunner([
+      effortSubIssueNode({ initial_estimate: 2, planned_estimate: 3, actual: 4 }),
+      effortSubIssueNode({ initial_estimate: 1, planned_estimate: 1, actual: 1 }),
+    ]),
+  );
+  adapter.setProjectBoardNumbers(10, 10);
+  const result = await adapter.execute(analyzeEffortPlan());
   assertEquals(result.stepResults.length, 1);
   assertEquals(result.stepResults[0].success, true);
   const output = result.stepResults[0].output as {
@@ -3047,6 +3042,55 @@ Deno.test("ProductBacklogItem analyzeEffort - should aggregate subIssues effort 
   assertEquals(output.wp_effort_summary.initial_estimate, 3);
   assertEquals(output.wp_effort_summary.planned_estimate, 4);
   assertEquals(output.wp_effort_summary.actual, 5);
+});
+
+/**
+ * ユースケース: 旧3キー・未知キー混在でも読み取りが壊れないこと
+ * 検証意図: 欠損キーは0として加算され（現行仕様）、未知キー（resolved等）は無視されることを確認する
+ */
+Deno.test("ProductBacklogItem analyzeEffort - should keep backward compatibility for legacy and extended effort JSON", async () => {
+  // 旧3キー（planned/actual 欠落）・標準3キー・内訳キー付き（未知キー）を混在させる。
+  // 欠損キーは 0 加算（未記録と 0 を区別しない現行仕様）、未知キーは無視される。
+  const adapter = makeAdapter(
+    analyzeEffortRunner([
+      effortSubIssueNode({ initial_estimate: 2 }),
+      effortSubIssueNode({ initial_estimate: 1, planned_estimate: 2, actual: 1 }),
+      effortSubIssueNode({
+        initial_estimate: 3,
+        planned_estimate: 4,
+        actual: 2,
+        resolved: 2,
+        incurred: 1,
+        discovered: 0,
+      }),
+    ]),
+  );
+  adapter.setProjectBoardNumbers(10, 10);
+  const result = await adapter.execute(analyzeEffortPlan());
+  assertEquals(result.stepResults.length, 1);
+  assertEquals(result.stepResults[0].success, true);
+  const output = result.stepResults[0].output as {
+    wp_effort_summary: { initial_estimate: number; planned_estimate: number; actual: number };
+  };
+  assertEquals(output.wp_effort_summary.initial_estimate, 6);
+  assertEquals(output.wp_effort_summary.planned_estimate, 6);
+  assertEquals(output.wp_effort_summary.actual, 3);
+});
+
+/**
+ * ユースケース: `harness-effort-summary` の欠落・不正JSON・キー欠落を null として扱うこと
+ * 検証意図: 例外を投げず、未設定と0を混同しない（初期見積・計画後見積の解決）
+ */
+Deno.test("parseEffortEstimates - returns null for missing or invalid effort summary", () => {
+  assertEquals(parseEffortEstimates(null), { initialEstimate: null, plannedEstimate: null });
+  assertEquals(parseEffortEstimates("{invalid"), {
+    initialEstimate: null,
+    plannedEstimate: null,
+  });
+  assertEquals(parseEffortEstimates(JSON.stringify({ initial_estimate: 2 })), {
+    initialEstimate: 2,
+    plannedEstimate: null,
+  });
 });
 
 Deno.test("ProductBacklogItem recordAnalysis - should reject invalid JSON body", async () => {

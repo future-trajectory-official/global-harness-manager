@@ -8,6 +8,7 @@
  */
 
 import { assert, assertEquals } from "@std/assert";
+import { missingStrings } from "../../../../../core/shared/validate/contract-text.ts";
 
 /** スキル手順書 */
 const SKILL_URL = new URL("../SKILL.md", import.meta.url);
@@ -40,26 +41,6 @@ const REESTIMATE_CONTRACT = [
   "PBI完了時に削除",
   "| # | WP | 日時 | 発生源 | 未決事項 | 選択肢 | 決定 | 根拠 | 決定者 |",
 ] as const;
-
-/**
- * 空白（改行・インデント含む）を1スペースへ畳む。
- * @param text 対象テキスト
- * @returns 正規化後のテキスト
- */
-function normalize(text: string): string {
-  return text.replace(/\s+/g, " ");
-}
-
-/**
- * 必須文字列のうち、正規化後に本文へ含まれないものを列挙する。
- * @param content 検証対象の全文
- * @param required 必須文字列の一覧
- * @returns 欠落している文字列の一覧（空配列なら充足）
- */
-function missingStrings(content: string, required: readonly string[]): string[] {
-  const text = normalize(content);
-  return required.filter((item) => !text.includes(normalize(item)));
-}
 
 /**
  * ユースケース: SKILL.md が減算再見積の手順を保持すること
