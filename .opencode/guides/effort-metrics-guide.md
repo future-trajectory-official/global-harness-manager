@@ -187,7 +187,6 @@ WP #<番号>: initial <a> − resolved <b> + incurred <c> + discovered <d> − d
 | `sprint-reflection-guide.md`                              | 実績 Effort（介入回数）とサイズ別の回数閾値   |
 | `session-planning/references/task-template.md`            | 「計画前見積 (想定介入回数)」等のフィールド名 |
 | `session-planning/scripts/validate-task.ts`               | `requiredMetrics` の旧フィールド名            |
-| `record-work-package-effort/references/reference.md`      | `actual = 実績介入回数`                       |
 | `record-work-package-metrics/references/metrics-guide.md` | セッションメトリクス側の介入回数記述          |
 
 > **新単位の様式を先に持つ文書**（適用開始スプリント以降に有効。適用前は「未適用」として扱う）:

@@ -2,7 +2,8 @@
 
 ## 業務概要
 
-スプリント終了時に、対象PBI配下の全WPのeffort集計と乖離分析をGitHubカスタムフィールドに記録する。
+スプリント終了時に、対象PBI配下の全WPのeffort集計・見積内訳の提示・乖離分析をGitHubカスタムフィールドに記録する。
+見積内訳は文章記録（WP本文）を情報源とし、ProjectV2 のスキーマは変更しない。
 
 ## record_pbi_effort_analysis.ts — PBI effort集計・乖離分析の記録
 
@@ -31,6 +32,24 @@
 
 `ExecutionResult` をJSONで出力する。`analyzeEffort` の実行結果に
 `output.wp_effort_summary`（`initial_estimate` / `planned_estimate` / `actual` の合計）が含まれる。
+
+## 見積内訳の提示（スキーマ非変更）
+
+対象PBI配下の各WPの**WP本文**から、1行サマリと決定ログを読み取り、以下の表を PO へ提示する。
+
+| WP | initial | resolved | incurred | discovered | dismissed | remaining | planned | actual | | --
+| ------- | -------- | -------- | ---------- | ------- | ------ |
+
+- **スコープ**: 対象PBI配下のWPのみ。スプリント全体の補助指標は `record-sprint-metrics` が扱う。
+- **抽出元**: WP本文の「1行サマリ」と「決定ログ」。書式の正は
+  `.opencode/guides/effort-metrics-guide.md` §3.1（1行サマリ）・§3.2（決定ログ）。
+- **欠損時**: 記録が無い項目は `未記録` と表示する。`0` と混同しない。
+  **集計層（`analyzeEffort`）は欠損キーを 0 として加算する**（未記録と0を区別しない）。
+  この差は意図的であり、未記録の識別は提示層の責務とする。
+- **合計**: 見積内訳の合計はAIが集計して提示する。ProjectV2 の `harness-effort-summary` は
+  従来どおり `initial_estimate` / `planned_estimate` / `actual` の3キーのままとする。
+- **構造化の先送り**: 内訳のカスタムフィールド化は #921 で設計する（最低1スプリントの運用観察後）。
+  本スキルはスキーマ非変更で、提示と分析ナラティブへの文章記録のみを行う。
 
 ### 実行例
 

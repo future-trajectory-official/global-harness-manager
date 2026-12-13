@@ -55,6 +55,7 @@ POとの対話で確定し、対象スプリントの振り返りへ**永続化�
 【実績（事実）】
   • 完了した作業パッケージ数 / 合計規模 / 見積一致率: ...
   • 各セッションの振り返り指標値: ...
+  • 見積精度のナラティブ材料: 見積内訳（initial / resolved / incurred / discovered / planned / actual）・決定0率・過大和・過小和
 【AIの評価コメント】
   • 各指標の評価材料: ...
 ```
@@ -63,6 +64,13 @@ POとの対話で確定し、対象スプリントの振り返りへ**永続化�
 
 Step 1 で整理した評価材料を PO に提示し、5指標のスコア（1〜5）とベロシティ値を PO と対話で確定する。
 **POの確定を経るまで Step 3 へ進んではならない。**
+
+**Estimation Accuracy（見積精度）のナラティブ必須要素**: 見積内訳（initial / resolved / incurred /
+discovered / dismissed / remaining / planned / actual）、
+決定0率、過大和、過小和。定義・式・文字数制限は `.opencode/guides/metrics-guide.md` §2 と
+[references/reference.md](references/reference.md) を正とし、本ファイルでは複写しない。
+
+補助指標はスコアに算入しない（監視・改善の材料として併記する）。
 
 ### Step 3: 記録内容の確認 [責任者: 共同]
 
