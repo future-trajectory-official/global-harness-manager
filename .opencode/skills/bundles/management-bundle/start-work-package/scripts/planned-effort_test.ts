@@ -65,6 +65,32 @@ Deno.test("resolvePlannedEffort - allows planned less than initial", () => {
 });
 
 /**
+ * ユースケース: effort 内訳経路で resolved を増減しても planned が変わらないこと
+ * 検証意図: management.md §4.2.1 の `planned = resolved + remaining` に
+ * `remaining = initial − resolved + incurred + discovered − dismissed` を代入すると resolved が相殺され、
+ * `planned = initial + incurred + discovered − dismissed` になる。resolved 0/2/3/5 で planned は常に 5、
+ * remaining は 5/3/2/0 になる。`plannedEstimate` 単独の旧経路は breakdown が null のため対象外。
+ */
+Deno.test("resolvePlannedEffort - keeps planned invariant when resolved changes (breakdown input)", () => {
+  const fixedTerms = { initial: 3, incurred: 1, discovered: 1, dismissed: 0 };
+  const cases = [
+    [0, 5],
+    [2, 3],
+    [3, 2],
+    [5, 0],
+  ] as const;
+  for (const [resolved, remaining] of cases) {
+    const result = resolvePlannedEffort({ effort: { ...fixedTerms, resolved } });
+    assertEquals(result.planned, 5, `resolved=${resolved} のとき planned は 5`);
+    assertEquals(
+      result.breakdown!.remaining,
+      remaining,
+      `resolved=${resolved} のとき remaining=${remaining}`,
+    );
+  }
+});
+
+/**
  * ユースケース: 後方互換入力（plannedEstimate 単独）が従来どおり通ること
  * 検証意図: planned が入力値と一致し、内訳は null になる
  */
