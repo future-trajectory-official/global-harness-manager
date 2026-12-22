@@ -1,12 +1,15 @@
 ---
 name: record-pbi-effort-analysis
-description: スプリント終了時にPBI配下の全WPのeffort（initial/planned/actual）と見積内訳を集計し、effort乖離分析をPBIに記録する。
+description: スプリント終了時にPBI配下の全WPのeffort（initial/planned/actual）と見積内訳（resolved/incurred/discovered/dismissed/remaining）を集計し、effort乖離分析をPBIに記録する。既存のProjectV2 effort値とWP本文の内訳を分け、未記録を0と区別する。
 tags:
   - trigger: record-pbi-effort-analysis
   - trigger: record-pbi-analysis
   - trigger: effort-variance
   - trigger: estimate-analysis
   - trigger: sprint-end
+  - trigger: 見積内訳
+  - trigger: effort-breakdown
+  - trigger: 未記録
   - category: management
 ---
 

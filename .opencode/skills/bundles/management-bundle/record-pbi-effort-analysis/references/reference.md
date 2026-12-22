@@ -48,6 +48,9 @@
   この差は意図的であり、未記録の識別は提示層の責務とする。
 - **合計**: 見積内訳の合計はAIが集計して提示する。ProjectV2 の `harness-effort-summary` は
   従来どおり `initial_estimate` / `planned_estimate` / `actual` の3キーのままとする。
+- **既存値との関係**: `initial` / `planned` / `actual` は既存の ProjectV2 `harness-effort-summary`
+  を正として補完する。`resolved` / `incurred` / `discovered` / `dismissed` / `remaining` のみ
+  WP本文の1行サマリ・決定ログを情報源とする（未記録は0と区別）。
 - **構造化の先送り**: 内訳のカスタムフィールド化は #921 で設計する（最低1スプリントの運用観察後）。
   本スキルはスキーマ非変更で、提示と分析ナラティブへの文章記録のみを行う。
 
