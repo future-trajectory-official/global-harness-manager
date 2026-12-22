@@ -3,6 +3,9 @@ name: record-sprint-velocity
 description: スプリント終了時に、該当スプリントのベロシティ集計（完了PBI数・合計ウェイト・見積一致率・サマリ）をスプリントのベロシティ情報として記録する。
 tags:
   - trigger: record-sprint-velocity
+  - trigger: velocity
+  - trigger: ベロシティ
+  - trigger: record-velocity
   - trigger: sprint-end
   - category: management
 ---
