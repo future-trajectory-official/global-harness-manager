@@ -1,11 +1,14 @@
 ---
 name: record-work-package-effort
-description: セッション完了時に介入の整理・決定の内訳・成果の記録・プロセス分析を行う。
+description: セッション完了時に決定の内訳（Effort）を1行サマリと決定ログで記録し、介入ナラティブ・成果・プロセス分析を行う。適用単位×スプリント区分をPBI本文から確認する。
 tags:
   - trigger: record-work-package-effort
   - trigger: record-wp-effort
   - trigger: record-effort
   - trigger: session-closed
+  - trigger: effort-breakdown
+  - trigger: decision-log
+  - trigger: 決定の内訳
   - category: management
 ---
 

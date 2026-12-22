@@ -1,11 +1,14 @@
 ---
 name: skill-optimizer
-description: 実行ログを分析し、スキルの発見性（CSO）を向上させるために説明文やタグを自動改善します。
+description: スプリント終了時などの実行ログを分析し、スキルの発見性（CSO）を向上させるために説明文やタグを自動改善します。
 tags:
   trigger:
     - optimize-skills
     - improve-discovery
     - post-session-cleanup
+    - sprint-end
+    - スキル最適化
+    - skill-cleanup
   category: meta
   constraints: requires-session-logs
 ---

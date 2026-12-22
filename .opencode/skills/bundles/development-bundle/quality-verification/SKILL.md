@@ -1,12 +1,15 @@
 ---
 name: quality-verification
-description: 品質検証（deno test, coverage, lint, type check, format）を標準化された手順で選択・実行し、結果レポートを出力する。テスト結果を緑と報告する前に、実行ディレクトリと呼出元の同一性、各ステージの対象件数（空振りでないか）を確認する。
+description: 品質検証（deno test, coverage, lint, type check, format）を標準化された手順で選択・実行し、結果レポートを出力する。テスト結果を緑と報告する前に、実行ディレクトリと呼出元の同一性、各ステージの対象件数（空振りでないか）、ベースライン（qa:sh / qa:py）の失敗切り分けを確認する。
 tags:
   trigger:
     - run-quality-checks
     - verify-quality
     - run-qa
     - execute-verification
+    - qa-baseline
+    - 品質ゲート
+    - 対象件数確認
   category: development
   constraints: requires-deno
 ---
