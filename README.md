@@ -1,5 +1,17 @@
 # Global Harness Manager
 
+## 開発終了のお知らせ
+
+本プロジェクトは、当初の開発目的を達成したため、v1.0.0をもって開発を終了しました。
+
+今後の機能追加・不具合修正・サポートは予定していません。
+
+次のプロジェクトとして、人間とAIの共進化をテーマにしたglobal-loop-manager（仮称）を構想しています。
+
+- [note記事](https://note.com/futuretrajectory/n/n2bc569525dfd?app_launch=false)
+
+---
+
 このリポジトリは、AIエージェントの役割（Role）・スキル（Skill）・およびワークフロー（Workflow）を「Bundles（束）」として管理し、プロジェクトの規律をシステムレベルで統制する
 **グローバルハーネス** です。
 
